@@ -139,7 +139,7 @@
     <div class="box"><div class="box-head"><h2>الفواتير</h2><button type="button" class="btn btn-primary list-toggle" data-target="invoicesBody" data-word="الفواتير" aria-expanded="false" onclick="toggleList(this)"></button><button class="btn btn-dark btn-sm" onclick="printSection('invoicesTable')">طباعة</button></div><div id="invoicesBody" style="display:none"><div class="search-row" style="max-width:100%;margin-bottom:12px"><input id="invoiceSearch" type="search" placeholder="ابحث برقم الفاتورة أو العميل أو الصنف..." oninput="renderInvoices()"></div><div id="invoicesTable" class="table-wrap"></div></div></div>
     <div class="box" id="papersBox">
       <div class="box-head"><h2>الفواتير المكتوبة على الورق</h2><button type="button" class="btn btn-primary" onclick="pickPaper(true)">تصوير فاتورة</button><button type="button" class="btn btn-dark" onclick="pickPaper(false)">اختيار صورة محفوظة</button></div>
-      <p style="margin:0 0 12px;color:var(--muted)">للحفظ والرجوع إليها فقط، ولا تغيّر المخزون أو حساب العميل.</p>
+      <p style="margin:0 0 12px;color:var(--muted)">مربوطة بالعميل وتظهر في كشف حسابه. للرجوع إليها فقط، ولا تغيّر المخزون أو الرصيد.</p>
       <div class="search-row" style="max-width:100%"><input id="paperSearch" type="search" aria-label="بحث في الفواتير الورق" placeholder="ابحث باسم العميل أو الرقم أو التاريخ أو المبلغ أو الملاحظات..." oninput="renderPapers()"></div>
       <div id="papersList"></div><div id="papersNote"></div>
     </div>
@@ -273,6 +273,7 @@
       <button class="btn btn-dark" onclick="clearStatementDates()">مسح التاريخ</button>
     </div></div>
     <div class="box"><div id="statementResult" class="table-wrap"></div></div>
+    <div class="box" id="statementPapersBox" hidden><div class="box-head"><h2>فواتير الورق لهذا العميل</h2><button type="button" class="btn btn-dark" onclick="pickPaper(true,Number(document.getElementById('statementContact').value))">تصوير فاتورة ورق</button></div><div id="statementPapers"></div></div>
   </section>
 
   <section id="inventory" class="page">
@@ -497,7 +498,8 @@
 <div id="paperModal" class="modal"><div class="modal-card">
   <h2 id="paperTitle"></h2><div id="paperPhotos"></div>
   <div class="grid">
-    <div class="field"><label for="paperName">اسم العميل</label><input id="paperName" type="text" list="paperNames" autocomplete="off"><datalist id="paperNames"></datalist></div>
+    <div class="field"><label for="paperCustomer">العميل</label><select id="paperCustomer" onchange="showPaperName(true)"></select></div>
+    <div class="field" id="paperNameField"><label for="paperName">اسم العميل الجديد</label><input id="paperName" type="text" autocomplete="off"></div>
     <div class="field"><label for="paperDate">تاريخ الفاتورة</label><input id="paperDate" type="date"></div>
     <div class="field"><label for="paperNumber">رقم الفاتورة (اختياري)</label><input id="paperNumber" type="text" autocomplete="off"></div>
     <div class="field"><label for="paperTotal">الإجمالي (اختياري)</label><input id="paperTotal" type="number" inputmode="decimal" min="0" step="0.01"></div>
@@ -1025,8 +1027,19 @@ function fillPhotos(box){
     holder.innerHTML=url?`<img src="${url}" alt="صورة الفاتورة">`:'<small>الصورة لم تصل بعد</small>';
   });
 }
-let paperDraft=null;
-function pickPaper(camera){document.getElementById(camera?'paperCamera':'paperFiles').click()}
+let paperDraft=null,paperPreset=0;
+const paperPlain=name=>normalizeSearch(name||'').replace(/\s+/g,' ');
+const paperCustomers=()=>db.contacts.filter(contact=>contact.type==='customer');
+// الفواتير المحفوظة قبل الربط تُربط بالعميل الذي له نفس الاسم
+function paperCustomer(paper){return db.contacts.find(contact=>contact.id===Number(paper.customerId))||(paper.customerId?null:paperCustomers().find(contact=>paperPlain(contact.name)===paperPlain(paper.name)))||null}
+function paperName(paper){return paperCustomer(paper)?.name||paper.name}
+function showPaperName(focus){
+  const fresh=document.getElementById('paperCustomer').value==='new';
+  document.getElementById('paperNameField').style.display=fresh?'':'none';
+  if(fresh&&focus)document.getElementById('paperName').focus();
+}
+function pickPaper(camera,customer=0){
+  paperPreset=customer;document.getElementById(camera?'paperCamera':'paperFiles').click()}
 async function addPaperPhotos(event){
   const files=[...event.target.files];event.target.value='';if(!files.length)return;
   const added=[];
@@ -1038,13 +1051,14 @@ async function addPaperPhotos(event){
   renderPaperPhotos();
 }
 function openPaperForm(paper){
-  const field=id=>document.getElementById(id),customer=Number(field('invoiceCustomer').value||0);
+  const field=id=>document.getElementById(id),customer=paper?paperCustomer(paper)?.id:paperPreset||Number(field('invoiceCustomer').value||0);
   paperDraft={id:paper?.id||null,photos:(paper?.photos||[]).map(id=>({id}))};
   field('paperTitle').textContent=paper?'تعديل بيانات الفاتورة الورق':'حفظ فاتورة ورق';
-  field('paperName').value=paper?paper.name:customer?contactName(customer):'';
+  field('paperCustomer').innerHTML=`<option value="">اختر العميل</option><option value="new">+ عميل جديد</option>${db.contacts.filter(contact=>contact.type==='customer'||contact.id===customer).map(contact=>`<option value="${contact.id}">${escapeHtml(contact.name)}</option>`).join('')}`;
+  field('paperCustomer').value=customer?String(customer):paper?'new':'';if(field('paperCustomer').selectedIndex<0)field('paperCustomer').value='';
+  field('paperName').value=paper&&!customer?paper.name:'';showPaperName();
   field('paperDate').value=paper?paper.dateKey:localDateKey();field('paperDate').max=localDateKey();
   field('paperNumber').value=paper?.number||'';field('paperTotal').value=paper?.total||'';field('paperNote').value=paper?.note||'';
-  field('paperNames').innerHTML=db.contacts.map(contact=>`<option value="${escapeHtml(contact.name)}">`).join('');
   field('paperModal').classList.add('open');renderPaperPhotos();
 }
 function renderPaperPhotos(){
@@ -1055,27 +1069,40 @@ function renderPaperPhotos(){
 function dropPaperPhoto(index){paperDraft.photos.splice(index,1);renderPaperPhotos()}
 function closePaperForm(){paperDraft=null;closeModal('paperModal')}
 async function savePaper(){
-  const field=id=>document.getElementById(id),name=field('paperName').value.trim(),dateKey=field('paperDate').value,draft=paperDraft;
+  const field=id=>document.getElementById(id),choice=field('paperCustomer').value,typed=field('paperName').value.trim(),dateKey=field('paperDate').value,draft=paperDraft;
   if(!draft)return;
-  if(!name){field('paperName').focus();return notify('اكتب اسم العميل حتى تجد الفاتورة بالبحث')}
+  if(!choice){field('paperCustomer').focus();return notify('اختر العميل حتى ترتبط الفاتورة بحسابه')}
+  if(choice==='new'&&!typed){field('paperName').focus();return notify('اكتب اسم العميل الجديد')}
   if(!dateKey||dateKey>localDateKey())return notify('أدخل تاريخًا صحيحًا لا يتجاوز اليوم');
   const button=field('paperSave');button.disabled=true;
   try{await putPhotos(draft.photos.filter(photo=>photo.blob))}
   catch(error){return notify('تعذر حفظ الصورة: مساحة التخزين ممتلئة أو غير متاحة في هذا المتصفح.')}
   finally{button.disabled=false}
   navigator.storage?.persist?.().catch(()=>{});
-  const values={name,dateKey,number:field('paperNumber').value.trim(),total:round2(field('paperTotal').value||0),note:field('paperNote').value.trim(),photos:draft.photos.map(photo=>photo.id),at:new Date().toISOString()};
+  let customer=choice==='new'?paperCustomers().find(contact=>paperPlain(contact.name)===paperPlain(typed)):db.contacts.find(contact=>contact.id===Number(choice));
+  if(!customer){customer={id:nextId(db.contacts),name:typed||'عميل',type:'customer',phone:'',address:''};db.contacts.push(customer)}
+  const values={customerId:customer.id,name:customer.name,dateKey,number:field('paperNumber').value.trim(),total:round2(field('paperTotal').value||0),note:field('paperNote').value.trim(),photos:draft.photos.map(photo=>photo.id),at:new Date().toISOString()};
   const old=db.papers.find(paper=>paper.id===draft.id);
   if(old)Object.assign(old,values);else db.papers.push({id:draft.photos[0].id,...values});
-  closePaperForm();document.getElementById('paperSearch').value='';save();notify('تم حفظ الفاتورة الورق');
+  closePaperForm();document.getElementById('paperSearch').value='';papersAll=true;save();notify(`تم حفظ الفاتورة الورق في حساب «${customer.name}»`);
 }
-function paperText(paper){return [paper.name,paper.number,docDate(paper),paper.total||'',paper.note].join(' ')}
+function paperText(paper){return [paperName(paper),paper.name,paper.number,docDate(paper),paper.total||'',paper.note].join(' ')}
 let papersAll=false;
+function paperRow(paper){const name=escapeHtml(paperName(paper)),id=escapeHtml(paper.id);return `<div class="paper-row"><button type="button" class="paper-thumb" data-photo="${escapeHtml(paper.photos[0])}" onclick="viewPaper('${id}')" aria-label="عرض فاتورة ${name}"></button><div class="paper-info"><strong>${name}</strong><small>${docDate(paper)}${paper.number?`، رقم <bdi>${escapeHtml(paper.number)}</bdi>`:''}${paper.total?`، ${money(paper.total)}`:''}${paper.photos.length>1?`، ${paper.photos.length} صور`:''}</small>${paper.note?`<small>${escapeHtml(paper.note)}</small>`:''}</div><div class="actions"><button type="button" class="btn btn-primary btn-sm" onclick="viewPaper('${id}')">عرض</button><button type="button" class="btn btn-dark btn-sm" onclick="editPaper('${id}')">تعديل</button><button type="button" class="btn btn-danger btn-sm" onclick="deletePaper('${id}')">حذف</button></div></div>`}
+const paperOrder=(a,b)=>b.dateKey.localeCompare(a.dateKey)||String(b.at).localeCompare(String(a.at));
+function renderStatementPapers(id,from,to){
+  const contact=db.contacts.find(entry=>entry.id===id),box=document.getElementById('statementPapers');
+  const list=db.papers.filter(paper=>paperCustomer(paper)?.id===id&&(!from||paper.dateKey>=from)&&(!to||paper.dateKey<=to)).sort(paperOrder);
+  document.getElementById('statementPapersBox').hidden=!list.length&&contact?.type!=='customer';
+  box.innerHTML=list.length?list.map(paperRow).join(''):'<div class="empty">لا توجد فواتير ورق لهذا العميل في الفترة المحددة</div>';
+  fillPhotos(box);
+}
 function renderPapers(){
   const query=normalizeSearch(document.getElementById('paperSearch').value),words=query.split(/\s+/),box=document.getElementById('papersList');
-  const list=[...db.papers].filter(paper=>{const text=normalizeSearch(paperText(paper));return words.every(word=>text.includes(word))}).sort((a,b)=>b.dateKey.localeCompare(a.dateKey)||String(b.at).localeCompare(String(a.at)));
-  const shown=papersAll||query?list:list.slice(0,8);
-  box.innerHTML=shown.length?shown.map(paper=>`<div class="paper-row"><button type="button" class="paper-thumb" data-photo="${escapeHtml(paper.photos[0])}" onclick="viewPaper('${escapeHtml(paper.id)}')" aria-label="عرض فاتورة ${escapeHtml(paper.name)}"></button><div class="paper-info"><strong>${escapeHtml(paper.name)}</strong><small>${docDate(paper)}${paper.number?`، رقم <bdi>${escapeHtml(paper.number)}</bdi>`:''}${paper.total?`، ${money(paper.total)}`:''}${paper.photos.length>1?`، ${paper.photos.length} صور`:''}</small>${paper.note?`<small>${escapeHtml(paper.note)}</small>`:''}</div><div class="actions"><button type="button" class="btn btn-primary btn-sm" onclick="viewPaper('${escapeHtml(paper.id)}')">عرض</button><button type="button" class="btn btn-dark btn-sm" onclick="editPaper('${escapeHtml(paper.id)}')">تعديل</button><button type="button" class="btn btn-danger btn-sm" onclick="deletePaper('${escapeHtml(paper.id)}')">حذف</button></div></div>`).join('')+(shown.length<list.length?`<button type="button" class="btn btn-dark" style="margin-top:12px" onclick="papersAll=true;renderPapers()">عرض الكل (${list.length})</button>`:''):`<div class="empty">${db.papers.length?'لا توجد فاتورة ورق مطابقة للبحث':'لا توجد فواتير ورق محفوظة بعد'}</div>`;
+  const customer=query||papersAll?0:Number(document.getElementById('invoiceCustomer').value||0);
+  const list=db.papers.filter(paper=>{const text=normalizeSearch(paperText(paper));return (!customer||paperCustomer(paper)?.id===customer)&&words.every(word=>text.includes(word))}).sort(paperOrder);
+  const shown=papersAll||query?list:list.slice(0,8),hidden=!query&&!papersAll&&shown.length<db.papers.length;
+  box.innerHTML=(customer?`<p style="margin:12px 0 0"><strong>فواتير ${escapeHtml(contactName(customer))}</strong></p>`:'')+(shown.length?shown.map(paperRow).join(''):`<div class="empty">${!db.papers.length?'لا توجد فواتير ورق محفوظة بعد':customer?'لا توجد فواتير ورق لهذا العميل':'لا توجد فاتورة ورق مطابقة للبحث'}</div>`)+(hidden?`<button type="button" class="btn btn-dark" style="margin-top:12px" onclick="papersAll=true;renderPapers()">عرض كل الفواتير الورق (${db.papers.length})</button>`:'');
   fillPhotos(box);showPhotoState();
 }
 function editPaper(id){const paper=db.papers.find(entry=>entry.id===id);if(paper){closeModal('paperView');openPaperForm(paper)}}
@@ -1083,7 +1110,7 @@ let paperOpened='';
 function viewPaper(id){
   const paper=db.papers.find(entry=>entry.id===id);if(!paper)return;
   paperOpened=id;
-  document.getElementById('paperViewTitle').textContent=paper.name;
+  document.getElementById('paperViewTitle').textContent=paperName(paper);
   document.getElementById('paperViewInfo').textContent=[docDate(paper),paper.number&&`رقم ${paper.number}`,paper.total&&money(paper.total),paper.note].filter(Boolean).join('، ');
   const box=document.getElementById('paperViewPhotos');
   box.innerHTML=paper.photos.map(photo=>`<div class="paper-full" data-photo="${escapeHtml(photo)}" onclick="this.classList.toggle('zoom')"></div>`).join('');
@@ -1099,7 +1126,7 @@ async function sendPaper(){
 }
 async function deletePaper(id){
   const paper=db.papers.find(entry=>entry.id===id);
-  if(!paper||!await ask(`حذف الفاتورة الورق «${paper.name}» بتاريخ ${docDate(paper)} وصورها من البرنامج؟${getSync()?'\nستُحذف من الجهاز الآخر أيضًا.':''}`))return;
+  if(!paper||!await ask(`حذف الفاتورة الورق «${paperName(paper)}» بتاريخ ${docDate(paper)} وصورها من البرنامج؟${getSync()?'\nستُحذف من الجهاز الآخر أيضًا.':''}`))return;
   db.papers=db.papers.filter(entry=>entry.id!==id);save();
   paper.photos.forEach(photo=>{photoStore('photos','readwrite',store=>store.delete(photo)).catch(()=>{});URL.revokeObjectURL(photoUrls.get(photo));photoUrls.delete(photo)});
   notify('تم حذف الفاتورة الورق');
@@ -1133,7 +1160,7 @@ async function syncPhotos(force){
     }
     photoScriptOld=0;
   }catch(error){if(error.message==='action')photoScriptOld=Date.now()}
-  finally{photosRunning=false;if(arrived){fillPhotos(document.getElementById('papersList'));fillPhotos(document.getElementById('paperViewPhotos'))}showPhotoState()}
+  finally{photosRunning=false;if(arrived){fillPhotos(document.getElementById('papersList'));fillPhotos(document.getElementById('statementPapers'));fillPhotos(document.getElementById('paperViewPhotos'))}showPhotoState()}
 }
 async function waitingPhotos(){
   const store=readStored(SYNC_META)?.store,sent=await photoStore('sent','readonly',box=>box.getAll()).catch(()=>[]);
@@ -1325,7 +1352,7 @@ function mergeData(base,local,remote){
   const moved=(name,id)=>maps[name].get(id)??maps[name].get(Number(id))??id;
   const refs={customerId:'contacts',supplierId:'contacts',contactId:'contacts',itemId:'items',returnSourceInvoiceId:'invoices',sourceInvoiceId:'invoices'};
   const fix=record=>{Object.keys(refs).forEach(key=>{if(record[key])record[key]=moved(refs[key],record[key])});(Array.isArray(record.items)?record.items:[]).forEach(fix)};
-  ['invoices','purchases','vouchers','collections'].forEach(name=>(local[name]||[]).forEach(fix));
+  ['invoices','purchases','vouchers','collections','papers'].forEach(name=>(local[name]||[]).forEach(fix));
   Object.entries(maps).forEach(([name,map])=>{
     local[name]=(local[name]||[]).filter(record=>!record.twin);
     local[name].forEach(record=>{
@@ -1357,7 +1384,7 @@ function mergeData(base,local,remote){
   });
   // عميل حُذف على جهاز وله حركة جديدة على الآخر: يرجع
   const known=index(out.contacts),old=index(base.contacts);
-  ['invoices','purchases','vouchers','collections'].forEach(name=>(out[name]||[]).forEach(record=>{
+  ['invoices','purchases','vouchers','collections','papers'].forEach(name=>(out[name]||[]).forEach(record=>{
     const id=Number(record.customerId??record.supplierId??record.contactId);
     if(id&&!known.has(id)&&old.has(id)){known.set(id,old.get(id));out.contacts.push(old.get(id))}
   }));
@@ -1627,6 +1654,7 @@ async function deleteItem(id){
 }
 async function deleteContact(id){
   const contact=db.contacts.find(x=>x.id===id);if(!contact)return;
+  if(db.papers.some(paper=>paperCustomer(paper)?.id===id))return notify('هذا العميل له فواتير ورق محفوظة. احذفها أو انقلها لعميل آخر أولًا.');
   if(contactHasMoves(id))return notify('لا يمكن حذف طرف له فواتير أو سندات مسجلة، لأن حسابه سيضيع');
   if(invoiceDraft.length&&invoiceDraftCustomerId===id)return notify('العميل مختار في فاتورة لم تُحفظ بعد');
   if(!await ask(`حذف «${contact.name}»؟`))return;
@@ -1963,6 +1991,7 @@ function updateSelectedCustomer(){
   renderInvoiceItemOptions();
   renderInvoices();
   renderReturns();
+  papersAll=false;renderPapers();
   labelListButtons();
 }
 function contactName(id){return db.contacts.find(c=>c.id===id)?.name||'غير محدد'}
@@ -2253,6 +2282,7 @@ function renderStatement(){
   const to=parseManualDate(document.getElementById('statementTo').value);
   if(from===null||to===null){document.getElementById('statementResult').innerHTML='<div class="empty">اكتب التاريخ بصيغة يوم/شهر/سنة، مثل 24/12/2026</div>';return}
   if(from&&to&&from>to){document.getElementById('statementResult').innerHTML='<div class="empty">تاريخ البداية يجب أن يكون قبل تاريخ النهاية</div>';return}
+  renderStatementPapers(id,from,to);
   const rows=accountRows(id);
   const openingRows=from?rows.filter(row=>row.dateKey&&row.dateKey<from):[];
   const statementRows=rows.filter(row=>(!from||(row.dateKey&&row.dateKey>=from))&&(!to||(row.dateKey&&row.dateKey<=to)));
@@ -3351,7 +3381,7 @@ function findEverything(text){
   const number=query.replace(/^(inv|pur)-?0*/,''),records=(list,name)=>[...list].reverse().filter(r=>String(r.id)===number||has(name(r))||has(r.supplierRef||'')).sort((a,b)=>(String(b.id)===number)-(String(a.id)===number)).slice(0,5);
   if(!query.startsWith('pur'))records(db.invoices,i=>contactName(i.customerId)).forEach(i=>hits.push({group:'الفواتير والمرتجعات',title:`${i.type==='sale'?'فاتورة بيع':'مرتجع'} رقم ${i.id} — ${contactName(i.customerId)}`,sub:`${docDate(i)}، ${money(Math.abs(i.total))}`,run:()=>openInvoiceModal(i.id)}));
   if(!query.startsWith('inv'))records(db.purchases,p=>contactName(p.supplierId)).forEach(p=>hits.push({group:'فواتير الشراء',title:`فاتورة شراء رقم ${p.id} — ${contactName(p.supplierId)}`,sub:`${docDate(p)}، ${money(p.total)}`,run:()=>openPurchaseModal(p.id)}));
-  [...db.papers].reverse().filter(p=>has(paperText(p))).slice(0,5).forEach(p=>hits.push({group:'فواتير الورق',title:p.name,sub:`${docDate(p)}${p.total?`، ${money(p.total)}`:''}`,run:()=>viewPaper(p.id)}));
+  [...db.papers].reverse().filter(p=>has(paperText(p))).slice(0,5).forEach(p=>hits.push({group:'فواتير الورق',title:paperName(p),sub:`${docDate(p)}${p.total?`، ${money(p.total)}`:''}`,run:()=>viewPaper(p.id)}));
   return hits;
 }
 function renderSearch(){
