@@ -593,7 +593,7 @@
     <p class="admin-only" style="margin:8px 0 14px;color:#475569">يمكن استعادة نسخة كاملة أو إضافة/تحديث العملاء أو استيراد الفواتير القديمة أو استبدال المخزون. استيراد العملاء والفواتير لا يحذف بياناتك الحالية، والملفات المستوردة من النظام مدعومة مباشرة.</p>
     <div class="grid">
       <button class="btn btn-success" onclick="exportExcelData()">تصدير نسخة Excel كاملة</button>
-      <div class="field admin-only"><label>اختيار ملف Excel XML أو CSV للاستيراد</label><input id="excelImportFile" type="file" accept=".xls,.xml,.csv,text/xml,text/csv"></div>
+      <div class="field admin-only"><label>اختيار ملف Excel أو CSV للاستيراد</label><input id="excelImportFile" type="file" accept=".xlsx,.xls,.xml,.csv,text/xml,text/csv"></div>
       <div class="field admin-only"><label>نوع البيانات المطلوب استيرادها</label><select id="excelImportMode"><option value="full">استعادة نسخة النظام كاملة</option><option value="customers">العملاء والموردون</option><option value="invoices">الفواتير القديمة</option><option value="inventory">أصناف المخزون</option></select></div>
       <button class="btn btn-primary admin-only" onclick="importExcelData()">استيراد الملف المختار</button>
     </div>
@@ -1007,12 +1007,50 @@ function normalizeImportedInvoices(rows){
   });
   return [...grouped.values()].map(group=>({...group,total:round2(group.lines.reduce((sum,line)=>sum+line.total,0)-(group.type==='return'?-1:1)*(group.discount||0))}));
 }
+/* قراءة ملف xlsx، مثل نسخة Google Drive اليومية: يُحوَّل لنفس صيغة ملف التصدير ثم يُستورد بنفس الطريقة */
+async function readXlsx(file){
+  const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer),utf8=new TextDecoder();
+  let end=bytes.length-22;while(end>=0&&view.getUint32(end,true)!==0x06054b50)end--;
+  if(end<0)throw new Error('zip');
+  const entries=new Map();let at=view.getUint32(end+16,true);
+  for(let i=view.getUint16(end+10,true);i>0;i--){
+    const nameSize=view.getUint16(at+28,true);
+    entries.set(utf8.decode(bytes.subarray(at+46,at+46+nameSize)),{method:view.getUint16(at+10,true),size:view.getUint32(at+20,true),start:view.getUint32(at+42,true)});
+    at+=46+nameSize+view.getUint16(at+30,true)+view.getUint16(at+32,true);
+  }
+  const part=async name=>{
+    const entry=entries.get(name);if(!entry)return null;
+    const from=entry.start+30+view.getUint16(entry.start+26,true)+view.getUint16(entry.start+28,true),data=bytes.subarray(from,from+entry.size);
+    const text=entry.method===0?utf8.decode(data):await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    return new DOMParser().parseFromString(text,'application/xml');
+  };
+  const all=(node,tag)=>[...node.getElementsByTagNameNS('*',tag)],words=node=>all(node,'t').map(t=>t.textContent).join('');
+  const book=await part('xl/workbook.xml'),links=await part('xl/_rels/workbook.xml.rels'),shared=await part('xl/sharedStrings.xml'),strings=shared?all(shared,'si').map(words):[];
+  if(!book||!links)throw new Error('xlsx');
+  const targets=new Map(all(links,'Relationship').map(link=>[link.getAttribute('Id'),link.getAttribute('Target')])),sheets=[];
+  for(const sheet of all(book,'sheet')){
+    const target=targets.get(sheet.getAttribute('r:id'))||'',xml=await part(target.startsWith('/')?target.slice(1):`xl/${target}`);if(!xml)continue;
+    const rows=all(xml,'row').map(row=>{
+      const cells=[];
+      all(row,'c').forEach(cell=>{
+        const letters=(cell.getAttribute('r')||'').replace(/\d/g,''),place=letters?[...letters].reduce((n,char)=>n*26+char.charCodeAt(0)-64,0)-1:cells.length,kind=cell.getAttribute('t'),value=all(cell,'v')[0]?.textContent||'';
+        while(cells.length<place)cells.push('');
+        cells[place]=kind==='inlineStr'?words(cell):kind==='s'?strings[Number(value)]||'':kind==='str'||value===''?value:Number(value);
+      });
+      return cells;
+    });
+    sheets.push({name:sheet.getAttribute('name'),rows});
+  }
+  return excelWorkbook(sheets);
+}
 async function importExcelData(){
   if(adminBlocked())return;
   const input=document.getElementById('excelImportFile');
   const file=input?.files?.[0];
-  if(!file)return notify('اختر ملف Excel XML أو CSV أولاً');
-  const text=await file.text();
+  if(!file)return notify('اختر ملف Excel أو CSV أولًا');
+  let text;
+  try{text=/\.xlsx$/i.test(file.name)?await readXlsx(file):await file.text()}
+  catch(error){return notify('تعذرت قراءة ملف Excel. تأكد أن الملف كامل وجرّب مرة أخرى.')}
   let imported=null;
   let importedItems=null;
   let importedContacts=[];
