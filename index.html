@@ -515,6 +515,11 @@
 <div id="syncModal" class="modal">
   <div class="modal-card" style="max-width:720px">
     <h2>مزامنة الموبايل والكمبيوتر</h2>
+    <form id="syncLogin" style="display:none" onsubmit="loginWithPassword(event)">
+      <p style="margin-bottom:12px">اكتب كلمة السر، وتظهر بياناتك على هذا الجهاز.</p>
+      <div class="field"><label for="loginPassword">كلمة السر</label><input id="loginPassword" type="password" dir="ltr" autocomplete="current-password"></div>
+      <div class="modal-actions" style="justify-content:flex-start"><button type="submit" class="btn btn-success" id="loginButton">دخول</button><button type="button" class="btn btn-dark" onclick="otherLink()">ربط بطريقة أخرى</button></div>
+    </form>
     <div id="syncSetup">
       <p style="margin-bottom:12px;color:var(--muted)">البيانات تُحفظ في Google Drive الخاص بك. اعمل الخطوات دي مرة واحدة من الكمبيوتر:</p>
       <ol style="margin:0 0 14px;padding-inline-start:22px;line-height:2.1">
@@ -531,7 +536,11 @@
       <p id="syncInfo" style="margin-bottom:12px"></p>
       <p style="margin-bottom:12px;color:var(--muted)">لربط الموبايل: ابعت رابط الربط لنفسك وافتحه من الموبايل. الرابط فيه مفتاح بياناتك، فلا تبعته لأي شخص، وامسح الرسالة بعد الربط.</p>
       <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-success" onclick="copyDeviceLink()">نسخ رابط ربط الموبايل</button><button class="btn btn-dark" onclick="syncNow(true)">مزامنة الآن</button><button class="btn btn-dark" onclick="unlinkSync()">فصل هذا الجهاز</button></div>
-      <details id="syncUpdate" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">تحديث كود المزامنة (لنقل صور الفواتير الورق)</summary>
+      <details id="passwordBox" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">كلمة سر الدخول من أي جهاز</summary>
+        <form onsubmit="savePassword(event)" style="margin-top:10px"><div class="grid"><div class="field"><label for="newPassword">كلمة سر جديدة</label><input id="newPassword" type="password" dir="ltr" autocomplete="new-password"></div><div class="field"><label for="newPassword2">اكتبها مرة أخرى</label><input id="newPassword2" type="password" dir="ltr" autocomplete="new-password"></div></div>
+        <p class="hint" style="margin:10px 0">10 حروف على الأقل، وليست مستخدمة في مكان آخر. من يعرفها يفتح كل بياناتك.</p><button type="submit" class="btn btn-success" id="savePasswordButton">حفظ كلمة السر</button></form>
+        <div id="loginActivate" hidden style="margin-top:12px"><p style="margin:0 0 8px">الدخول لم يُفعّل على الموقع بعد. انسخ رابط التفعيل وأرسله لـ Claude ليضيفه. الرابط بدون المفتاح، فلا يفتح بياناتك وحده.</p><button type="button" class="btn btn-dark" onclick="copyEndpoint()">نسخ رابط التفعيل</button></div></details>
+      <details id="syncUpdate" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">تحديث كود المزامنة (لصور الفواتير الورق وكلمة السر)</summary>
         <ol style="margin:10px 0;padding-inline-start:22px"><li>اضغط «نسخ الكود الجديد».</li><li>من الكمبيوتر افتح مشروعك في <bdi>script.google.com</bdi>، وامسح الكود القديم كله والصق الجديد، ثم احفظ بـ <bdi>Ctrl+S</bdi>.</li><li>اضغط <bdi>Deploy</bdi> ثم <bdi>Manage deployments</bdi>، ثم علامة القلم.</li><li>من <bdi>Version</bdi> اختر <bdi>New version</bdi>، ثم اضغط <bdi>Deploy</bdi>.</li><li>ارجع هنا واضغط «مزامنة الآن». الرابط لا يتغيّر، ولا تحتاج ربط الأجهزة من جديد.</li></ol>
         <button type="button" class="btn btn-primary" onclick="copySyncScript()">نسخ الكود الجديد</button></details>
     </div>
@@ -1234,6 +1243,7 @@ function startUpdates(){
   document.addEventListener('visibilitychange',()=>{document.hidden?applyUpdate():checkUpdate()});
   window.addEventListener('online',checkUpdate);
   setInterval(()=>{if(!document.hidden)updateReady?applyUpdate():checkUpdate()},120000);
+  welcomeLogin();
   navigator.serviceWorker?.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
   checkUpdate();
 }
@@ -1251,9 +1261,20 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
     const ask = JSON.parse(e.postData.contents);
+    const props = PropertiesService.getScriptProperties();
+    if (ask.action === 'login') {
+      lock.waitLock(20000);
+      return reply(login(ask, props));
+    }
     if (ask.key !== KEY) return reply({ ok: false, error: 'key' });
     lock.waitLock(20000);
-    const props = PropertiesService.getScriptProperties();
+    if (ask.action === 'set-login') {
+      if (typeof ask.proof !== 'string' || ask.proof.length !== 64) return reply({ ok: false, error: 'proof' });
+      const salt = Utilities.getUuid();
+      props.setProperty('login', JSON.stringify({ salt: salt, hash: digest(salt + ask.proof) }));
+      props.setProperty('login-fails', '');
+      return reply({ ok: true });
+    }
     if (ask.action === 'photo-put' || ask.action === 'photo-get') return reply(photo(ask, props));
     const file = findFile(props);
     const now = file ? JSON.parse(file.getBlob().getDataAsString('UTF-8')) : { store: Utilities.getUuid(), rev: 0, pushes: [], data: null };
@@ -1281,6 +1302,24 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function login(ask, props) {
+  const saved = JSON.parse(props.getProperty('login') || 'null');
+  if (!saved) return { ok: false, error: 'nologin' };
+  const now = Date.now();
+  const fails = JSON.parse(props.getProperty('login-fails') || '[]').filter(function (time) { return now - time < 15 * 60 * 1000; });
+  if (fails.length >= 5) return { ok: false, error: 'locked' };
+  if (digest(saved.salt + String(ask.proof)) !== saved.hash) {
+    props.setProperty('login-fails', JSON.stringify(fails.concat([now])));
+    return { ok: false, error: 'password' };
+  }
+  props.setProperty('login-fails', '');
+  return { ok: true, key: KEY };
+}
+
+function digest(text) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text));
 }
 
 function photo(ask, props) {
@@ -1412,12 +1451,12 @@ async function callSync(config,request){
   try{
     const response=await fetch(config.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({key:config.key,...request}),signal:control.signal});
     let result;try{result=JSON.parse(await response.text())}catch{throw new Error('reply')}
-    if(!result.ok&&!result.conflict)throw new Error(['key','action'].includes(result.error)?result.error:'server');
+    if(!result.ok&&!result.conflict)throw new Error(['key','action','password','locked','nologin'].includes(result.error)?result.error:'server');
     return result;
   }finally{clearTimeout(timer)}
 }
 function syncErrorText(error){
-  return ({key:'المفتاح غير مطابق. انسخ كود المزامنة من جديد وانشره.',reply:'الرابط لا يرد بشكل صحيح. تأكد أن Who has access على Anyone.',server:'حدث خطأ في كود المزامنة على Google. افتح المشروع ووافق على الإذن.',storage:'مساحة التخزين في المتصفح ممتلئة.'})[error.message]||'تعذر الاتصال بالمزامنة. البيانات محفوظة على هذا الجهاز وستُرسل عند رجوع الاتصال.';
+  return ({password:'كلمة السر غير صحيحة.',locked:'محاولات خطأ كثيرة. انتظر ربع ساعة ثم جرّب.',nologin:'لم تُحفظ كلمة سر بعد. احفظها من الجهاز المربوط أولًا.',key:'المفتاح غير مطابق. انسخ كود المزامنة من جديد وانشره.',reply:'الرابط لا يرد بشكل صحيح. تأكد أن Who has access على Anyone.',server:'حدث خطأ في كود المزامنة على Google. افتح المشروع ووافق على الإذن.',storage:'مساحة التخزين في المتصفح ممتلئة.'})[error.message]||'تعذر الاتصال بالمزامنة. البيانات محفوظة على هذا الجهاز وستُرسل عند رجوع الاتصال.';
 }
 // لا نغيّر البيانات تحت يد المستخدم أثناء كتابة فاتورة أو فتح نافذة
 function syncBusy(){
@@ -1512,12 +1551,86 @@ function readSyncLink(text){
 }
 function openSyncModal(){
   const linked=Boolean(getSync()),show=(id,on)=>document.getElementById(id).style.display=on?'':'none';
-  show('syncSetup',!linked);show('syncLinked',linked);show('syncChoice',false);show('syncConnect',!linked);
+  show('syncSetup',!linked);show('syncLinked',linked);show('syncChoice',false);show('syncConnect',!linked);show('syncLogin',false);syncOffer=null;showLogin();
   document.getElementById('syncInfo').textContent=linked?'هذا الجهاز مربوط. أي تعديل يُرسل تلقائيًا، وتحديثات الجهاز الآخر تصل خلال نصف دقيقة والبرنامج مفتوح.':'';
   document.getElementById('syncModal').classList.add('open');
 }
 function dataCounts(data){return `${(data.items||[]).length} صنف، ${(data.contacts||[]).length} عميل ومورد، ${(data.invoices||[]).length} فاتورة`}
 let syncOffer=null;
+/* ===== الدخول بكلمة السر =====
+   login.json على الموقع فيه رابط المزامنة فقط بدون المفتاح. كود المزامنة يعطي المفتاح لمن يعرف كلمة السر،
+   ويوقف المحاولات مؤقتًا بعد 5 مرات خطأ. كلمة السر نفسها لا تخرج من الجهاز. */
+let loginUrl;
+const validEndpoint=url=>/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/(u\/\d+\/)?s\/[\w-]+\/exec$/.test(url||'');
+async function findLogin(){
+  if(loginUrl)return loginUrl;
+  try{
+    const response=await fetch((location.protocol==='file:'?APP_PAGE:'')+'login.json',{cache:'no-store'});
+    const {endpoint}=response.ok?await response.json():{};
+    if(validEndpoint(endpoint))loginUrl=endpoint;
+  }catch(error){}
+  return loginUrl||'';
+}
+async function passwordProof(password,endpoint){
+  const text=new TextEncoder(),key=await crypto.subtle.importKey('raw',text.encode(password.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:text.encode('marko-login:'+endpoint),iterations:400000},key,256);
+  return [...new Uint8Array(bits)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+async function showLogin(){
+  const endpoint=await findLogin(),show=(id,on)=>document.getElementById(id).style.display=on?'':'none';
+  document.getElementById('loginActivate').hidden=!getSync()||endpoint===getSync().endpoint;
+  if(!endpoint||getSync()||syncOffer||document.getElementById('syncLink').value)return;
+  show('syncLogin',true);show('syncSetup',false);show('syncConnect',false);
+}
+function otherLink(){
+  ['syncSetup','syncConnect'].forEach(id=>document.getElementById(id).style.display='');
+  document.getElementById('syncLogin').style.display='none';
+}
+async function loginWithPassword(event){
+  event.preventDefault();
+  const field=document.getElementById('loginPassword'),button=document.getElementById('loginButton'),endpoint=await findLogin();
+  if(!field.value)return notify('اكتب كلمة السر');
+  if(!endpoint)return notify('تعذر الاتصال. تأكد من النت وجرّب مرة أخرى.');
+  button.disabled=true;button.textContent='جارٍ الدخول...';
+  try{
+    const {key}=await callSync({endpoint},{action:'login',proof:await passwordProof(field.value,endpoint)});
+    const config={endpoint,key},cloud=await callSync(config,{action:'get',rev:-1,store:''});
+    field.value='';syncOffer={config,cloud};
+    if(!cloud.data)return await keepThisDevice();
+    if(!localStorage.getItem(DB)){
+      finishLink({[DB]:cloud.data,[SYNC_BASE]:cloud.data},cloud.rev,cloud.store);
+      closeModal('syncModal');notify('تم الدخول، وبياناتك وصلت على هذا الجهاز');syncNow();return;
+    }
+    document.getElementById('syncLogin').style.display='none';showSyncChoice(cloud);
+  }catch(error){notify(error.message==='key'?'كلمة السر لم تُفعّل بعد. حدّث كود المزامنة من الجهاز المربوط.':syncErrorText(error))}
+  finally{button.disabled=false;button.textContent='دخول'}
+}
+async function savePassword(event){
+  event.preventDefault();
+  const first=document.getElementById('newPassword'),second=document.getElementById('newPassword2'),button=document.getElementById('savePasswordButton'),config=getSync();
+  if(!config)return;
+  if(first.value.length<10||/^\d+$/.test(first.value)||new Set(first.value).size<5)return notify('اختر كلمة سر أقوى: 10 حروف على الأقل، وليست أرقامًا فقط');
+  if(first.value!==second.value)return notify('كلمتا السر غير متطابقتين');
+  button.disabled=true;
+  try{
+    await callSync(config,{action:'set-login',proof:await passwordProof(first.value,config.endpoint)});
+    first.value=second.value='';typedSinceSave=false;notify('تم حفظ كلمة السر');
+  }catch(error){
+    notify(error.message==='action'?'حدّث كود المزامنة أولًا، ثم احفظ كلمة السر':syncErrorText(error));
+    if(error.message==='action')document.getElementById('syncUpdate').open=true;
+  }finally{button.disabled=false}
+}
+function copyEndpoint(){copyText(getSync().endpoint,'تم نسخ رابط التفعيل')}
+// جهاز جديد فتح الموقع: يظهر الدخول مباشرة
+async function welcomeLogin(){
+  if(location.protocol==='file:'||getSync()||localStorage.getItem(DB)||!await findLogin())return;
+  if(!getSync()&&!localStorage.getItem(DB)&&!document.querySelector('.modal.open,dialog[open]'))openSyncModal();
+}
+function showSyncChoice(cloud){
+  const box=document.getElementById('syncChoice');
+  box.innerHTML=`<p style="margin-bottom:8px"><strong>أي بيانات نبدأ بها على الجهازين؟</strong></p><p>بيانات المزامنة: ${dataCounts(JSON.parse(cloud.data))}</p><p style="margin-bottom:12px">بيانات هذا الجهاز: ${dataCounts(db)}</p><div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-success" onclick="takeCloud()">استخدم بيانات المزامنة هنا</button><button class="btn btn-dark" onclick="keepThisDevice()">استخدم بيانات هذا الجهاز بدلًا منها</button></div>`;
+  box.style.display='';document.getElementById('syncSetup').style.display='none';document.getElementById('syncConnect').style.display='none';
+}
 async function connectSync(){
   const config=readSyncLink(document.getElementById('syncLink').value),button=document.getElementById('syncConnect');
   if(!config)return notify('الرابط غير صحيح. الصق رابط Web app المنتهي بـ /exec');
@@ -1526,15 +1639,13 @@ async function connectSync(){
     const cloud=await callSync(config,{action:'get',rev:-1,store:''});
     syncOffer={config,cloud};
     if(!cloud.data)return await keepThisDevice();
-    const box=document.getElementById('syncChoice');
-    box.innerHTML=`<p style="margin-bottom:8px"><strong>أي بيانات نبدأ بها على الجهازين؟</strong></p><p>بيانات المزامنة: ${dataCounts(JSON.parse(cloud.data))}</p><p style="margin-bottom:12px">بيانات هذا الجهاز: ${dataCounts(db)}</p><div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-success" onclick="takeCloud()">استخدم بيانات المزامنة هنا</button><button class="btn btn-dark" onclick="keepThisDevice()">استخدم بيانات هذا الجهاز بدلًا منها</button></div>`;
-    box.style.display='';document.getElementById('syncSetup').style.display='none';button.style.display='none';
+    showSyncChoice(cloud);
   }catch(error){notify(syncErrorText(error))}
   finally{button.disabled=false;button.textContent='ربط'}
 }
 function finishLink(values,rev,store){
   storeTogether({...values,[SYNC_PENDING]:null,[SYNC_META]:JSON.stringify({store,rev,pending:null}),[SYNC_CONFIG]:JSON.stringify(syncOffer.config),[SYNC_KEY]:syncOffer.config.key});
-  syncOffer=null;document.getElementById('syncLink').value='';db=load();renderAll();
+  syncOffer=null;document.getElementById('syncLink').value='';typedSinceSave=false;db=load();renderAll();
   setBackupStatus(`● متزامن ${docTime({createdAt:new Date().toISOString()})}`);openSyncModal();
 }
 async function takeCloud(){
