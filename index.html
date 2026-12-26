@@ -57,6 +57,12 @@
     #searchDialog{width:min(620px,calc(100vw - 32px));margin-top:9vh;padding:14px}#searchResults{max-height:56vh;overflow-y:auto;margin-top:8px}#searchResults h3{font-size:.8rem;color:var(--muted);font-weight:600;margin:12px 10px 4px}#searchResults button{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;border:0;background:none;border-radius:8px;padding:9px 10px;text-align:right;color:var(--text)}#searchResults button small{color:var(--muted)}#searchResults button.on{background:var(--accent-soft)}
     .contact-filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.contact-filters input{flex:1;min-width:200px}.contact-filters select{width:170px}
     @media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.search-open{min-width:0;flex:1 0 100%}header .cloud{width:100%}kbd{display:none}.chart-col b{font-size:.66rem}}
+.dash-title{font-size:1.02rem;margin:4px 0 10px;color:var(--primary)}button.stat{display:flex;flex-direction:column;align-items:flex-start;text-align:right;color:var(--text);position:relative}button.stat strong{display:block}button.stat:hover,.section-grid button:hover{border-color:#9db4d6;box-shadow:0 3px 12px #0f1a3014}.delta{position:absolute;top:14px;left:14px;font-style:normal;font-size:.76rem;font-weight:600;border-radius:12px;padding:2px 8px;direction:ltr}.delta[hidden]{display:none}.delta.up{background:#dff3e8;color:#0f5c38}.delta.down{background:#fbe4e4;color:#8f1c1c}
+.dash-alerts{padding:16px 20px}.dash-alerts h2{margin-bottom:6px}#dashAlerts{list-style:none;margin:0;padding:0}#dashAlerts li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #e8ecf2}#dashAlerts li:last-child{border-bottom:0;padding-bottom:0}#dashAlerts li::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--success)}#dashAlerts li.warn::before{background:#d08a1d}#dashAlerts li.bad::before{background:var(--danger)}#dashAlerts span{flex:1;min-width:0}
+.top-items{list-style:none;margin:0;padding:0}.top-items li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:8px 0}.top-items i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--accent-soft)}.top-items b{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.sys-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}.sys-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;display:flex;flex-direction:column;gap:4px}.sys-card h3{margin:0;font-size:.83rem;font-weight:400;color:var(--muted)}.sys-card small{color:var(--muted);overflow-wrap:anywhere}.sys-card>div{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:10px}.sys-state{margin:0;font-weight:700;overflow-wrap:anywhere}.sys-state.ok::before,.sys-state.warn::before,.sys-state.bad::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:7px;background:var(--success)}.sys-state.warn::before{background:#d08a1d}.sys-state.bad::before{background:var(--danger)}
+.section-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.section-grid button{display:flex;align-items:center;gap:12px;text-align:right;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:13px 14px;color:var(--text)}.section-grid svg{flex:none;width:40px;height:40px;padding:9px;border-radius:10px;background:var(--accent-soft);color:var(--accent);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.section-grid span{min-width:0}.section-grid strong{display:block;font-size:.92rem}.section-grid small{color:var(--muted)}
+@media(max-width:1200px){.sys-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){.sys-grid{grid-template-columns:minmax(0,1fr)}.section-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.section-grid button{flex-direction:column;align-items:flex-start;gap:8px;padding:12px}.delta{position:static;display:inline-block;margin-top:4px}}
 </style>
 </head>
 <body>
@@ -84,18 +90,27 @@
   <section id="dashboard" class="page active">
     <div id="backupNotice"></div>
     <div class="quick"><button class="btn btn-primary" onclick="newSale()">فاتورة بيع جديدة <kbd>F2</kbd></button><button class="btn btn-dark" onclick="goPage('purchases')">فاتورة شراء جديدة <kbd>F8</kbd></button><button class="btn btn-dark" onclick="openCreditModal()">تحصيل من عميل</button><button class="btn btn-dark" onclick="goPage('vouchers')">سند قبض أو صرف</button><button class="btn btn-dark" onclick="newExpense()">تسجيل مصروف</button></div>
+    <div class="box dash-alerts"><h2>يحتاج انتباهك</h2><ul id="dashAlerts"></ul></div>
+    <h2 class="dash-title">حركة الشغل</h2>
     <div class="stats">
-      <div class="stat"><small>مبيعات اليوم</small><strong id="dashToday"></strong><small class="sub" id="dashTodaySub"></small></div>
-      <div class="stat"><small>صافي مبيعات الشهر</small><strong id="dashMonth"></strong><small class="sub" id="dashMonthSub"></small></div>
-      <div class="stat"><small>صافي ربح الشهر</small><strong id="dashProfit"></strong><small class="sub" id="dashProfitSub"></small></div>
-      <div class="stat"><small>الموجود في الخزنة</small><strong id="dashCash"></strong><small class="sub" id="dashCashSub"></small></div>
-      <div class="stat"><small>مديونية العملاء</small><strong id="dashReceivable"></strong><small class="sub" id="dashReceivableSub"></small></div>
-      <div class="stat"><small>مستحقات الموردين</small><strong id="dashPayable"></strong><small class="sub" id="dashPayableSub"></small></div>
-      <div class="stat"><small>مصروفات الشهر</small><strong id="dashExpenses"></strong><small class="sub" id="dashExpensesSub"></small></div>
-      <div class="stat"><small>قيمة المخزون</small><strong id="dashStock"></strong><small class="sub" id="dashStockSub"></small></div>
+      <button type="button" class="stat" onclick="goPage('invoices')"><small>مبيعات اليوم</small><strong id="dashToday"></strong><em id="dashTodayDelta" class="delta" hidden></em><small class="sub" id="dashTodaySub"></small></button>
+      <button type="button" class="stat" onclick="goPage('reports')"><small>صافي مبيعات الشهر</small><strong id="dashMonth"></strong><em id="dashMonthDelta" class="delta" hidden></em><small class="sub" id="dashMonthSub"></small></button>
+      <button type="button" class="stat" onclick="goPage('reports')"><small>صافي ربح الشهر</small><strong id="dashProfit"></strong><em id="dashProfitDelta" class="delta" hidden></em><small class="sub" id="dashProfitSub"></small></button>
+      <button type="button" class="stat" onclick="goPage('expenses')"><small>مصروفات الشهر</small><strong id="dashExpenses"></strong><em id="dashExpensesDelta" class="delta" hidden></em><small class="sub" id="dashExpensesSub"></small></button>
     </div>
-    <div class="dashboard-grid"><div class="box"><h2>المبيعات اليومية، آخر 14 يومًا</h2><div id="dashChart" class="mini-chart"></div></div><div class="box"><h2>أعلى العملاء مديونية</h2><div id="topDebtors"></div></div></div>
-    <div class="dashboard-grid"><div class="box"><h2>آخر الفواتير</h2><div id="recentInvoices" class="table-wrap"></div></div><div class="box"><h2>أصناف قاربت على النفاد</h2><div id="lowStock" class="table-wrap"></div></div></div>
+    <h2 class="dash-title">الأرصدة الآن</h2>
+    <div class="stats">
+      <button type="button" class="stat" onclick="goPage('cash')"><small>الموجود في الخزنة</small><strong id="dashCash"></strong><small class="sub" id="dashCashSub"></small></button>
+      <button type="button" class="stat" onclick="goPage('credit')"><small>مديونية العملاء</small><strong id="dashReceivable"></strong><small class="sub" id="dashReceivableSub"></small></button>
+      <button type="button" class="stat" onclick="goPage('contacts')"><small>مستحقات الموردين</small><strong id="dashPayable"></strong><small class="sub" id="dashPayableSub"></small></button>
+      <button type="button" class="stat" onclick="goPage('inventory')"><small>قيمة المخزون</small><strong id="dashStock"></strong><small class="sub" id="dashStockSub"></small></button>
+    </div>
+    <div class="dashboard-grid"><div class="box"><h2>المبيعات اليومية، آخر 14 يومًا</h2><div id="dashChart" class="mini-chart"></div></div><div class="box"><h2>الأكثر مبيعًا هذا الشهر (بالقطعة)</h2><div id="dashTopItems"></div></div></div>
+    <div class="dashboard-grid"><div class="box"><h2>آخر الفواتير</h2><div id="recentInvoices" class="table-wrap"></div></div><div><div class="box"><h2>أعلى العملاء مديونية</h2><div id="topDebtors"></div></div><div class="box"><h2>أصناف قاربت على النفاد</h2><div id="lowStock" class="table-wrap"></div></div></div></div>
+    <h2 class="dash-title">إدارة البرنامج</h2>
+    <div id="dashSystem" class="sys-grid"></div>
+    <h2 class="dash-title">أقسام البرنامج</h2>
+    <div id="dashSections" class="section-grid"></div>
   </section>
 
   <section id="invoices" class="page">
@@ -1321,7 +1336,7 @@ function reply(value) {
 `;
 function readStored(key){try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}}
 function getSync(){return readStored(SYNC_CONFIG)}
-function setBackupStatus(message){const status=document.getElementById('backupStatus');if(status)status.textContent=message}
+function setBackupStatus(message){const status=document.getElementById('backupStatus');if(status)status.textContent=message;dashSystem()}
 // كتابة عدة مفاتيح معًا: إما تُحفظ كلها أو يرجع القديم
 function storeTogether(values){
   const old=Object.keys(values).map(key=>[key,localStorage.getItem(key)]);
@@ -2344,6 +2359,68 @@ function renderReports(){
   document.getElementById('reportCredit').innerHTML=customers.length?`<table><thead><tr><th>العميل</th><th>الرصيد المستحق</th><th>الحالة</th></tr></thead><tbody>${customers.map(c=>{const b=customerBalance(c.id);return `<tr><td>${escapeHtml(c.name)}</td><td>${money(b)}</td><td>${b>0?'مستحق':'مسدد'}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">لا يوجد عملاء</div>';
 }
 function renderAll(){refreshItemIdentityPreview();updateReturnConditionVisibility();renderSelects();renderContacts();renderItems();renderInvoices();renderReturns();renderInvoiceDraft();renderCredit();renderVouchers();renderStatement();renderDashboard();renderReports();renderPurchases();renderExpenses();renderCash();renderLabels();renderPapers();document.getElementById('brandName').textContent=`${companyName()} ${companyLine()}`}
+/* ===== لوحة التحكم: التنبيهات والمقارنات وإدارة البرنامج والأقسام ===== */
+// الزيادة خضراء إذا كانت في صالح المحل، والمصروفات عكسها
+function dashDelta(id,now,before,goodUp=true){
+  const box=document.getElementById(id),change=before>0?Math.round((now-before)/before*100):null;
+  box.hidden=!change;if(!change)return;
+  box.className=`delta ${(change>0)===goodUp?'up':'down'}`;
+  box.textContent=`${change>0?'▲':'▼'} ${Math.abs(change).toLocaleString('en-US')}%`;
+}
+const daysSince=key=>Math.round((Date.parse(localDateKey())-Date.parse(key))/86400000);
+function quietDebtors(debtors){
+  return debtors.filter(customer=>{
+    const dates=[...db.invoices.filter(i=>Number(i.customerId)===customer.id),...db.collections.filter(c=>Number(c.customerId)===customer.id),...db.vouchers.filter(v=>Number(v.contactId)===customer.id)].map(entryDateKey).filter(Boolean).sort();
+    return dates.length&&daysSince(dates.at(-1))>=30;
+  });
+}
+function dashAlerts(debtors){
+  const alerts=[],empty=db.items.filter(item=>Number(item.qty||0)<=0).length,low=db.items.filter(isLowStock).length-empty,quiet=quietDebtors(debtors);
+  if(serverAuthLost)alerts.push(['bad','انتهى تسجيل الدخول على السيرفر','سجّل الدخول','openSyncModal()']);
+  if(empty)alerts.push(['bad',`أصناف نفدت من المخزن: ${empty}`,'عرض المخزون',"goPage('inventory')"]);
+  if(low>0)alerts.push(['warn',`أصناف قاربت على النفاد: ${low}`,'عرض المخزون',"goPage('inventory')"]);
+  if(quiet.length)alerts.push(['warn',`عملاء عليهم مديونية بدون أي حركة منذ 30 يومًا: ${quiet.length}، بإجمالي ${money(quiet.reduce((n,c)=>n+c.balance,0))}`,'عرض المديونية',"goPage('credit')"]);
+  if(db.cashStart){
+    const last=db.cashDays.map(day=>day.dateKey).sort().at(-1)||db.cashStart.dateKey,days=daysSince(last);
+    if(days>=2)alerts.push(['warn',`لم تُجرد الخزنة منذ ${days===2?'يومين':days<=10?`${days} أيام`:`${days} يومًا`}`,'جرد الخزنة',"goPage('cash')"]);
+  }
+  return alerts;
+}
+function dashTopItems(invoices){
+  const sold={};
+  invoices.forEach(invoice=>invoiceLines(invoice).forEach(line=>{sold[line.itemName]=(sold[line.itemName]||0)+(invoice.type==='return'?-1:1)*Number(line.qty||0)}));
+  const top=Object.entries(sold).filter(([,qty])=>qty>0).sort((a,b)=>b[1]-a[1]).slice(0,5),most=top[0]?.[1];
+  return top.length?`<ul class="top-items">${top.map(([name,qty])=>`<li><span>${escapeHtml(name)}</span><strong>${qty.toLocaleString('en-US')}</strong><i><b style="width:${Math.max(2,Math.round(qty/most*100))}%"></b></i></li>`).join('')}</ul>`:'<div class="empty">لا توجد مبيعات هذا الشهر</div>';
+}
+function dashSections(){
+  const count=(list,word)=>`${list.length.toLocaleString('en-US')} ${word}`,drawer=cashNow();
+  const notes={invoices:count(db.invoices,'فاتورة'),purchases:count(db.purchases,'فاتورة'),credit:'المديونية والتحصيل',vouchers:count(db.vouchers,'سند'),expenses:count(db.expenses,'مصروف'),cash:drawer===null?'لم تبدأ بعد':money(drawer),statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),reports:'المبيعات والأرباح'};
+  document.getElementById('dashSections').innerHTML=[...document.querySelectorAll('.nav-btn')].filter(button=>button.dataset.page!=='dashboard').map(button=>`<button type="button" onclick="goPage('${button.dataset.page}')"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[button.dataset.page]||''}</svg><span><strong>${button.textContent.trim()}</strong><small>${notes[button.dataset.page]||''}</small></span></button>`).join('');
+}
+function dashSystem(){
+  const box=document.getElementById('dashSystem');if(!box)return;
+  const status=document.getElementById('backupStatus').textContent.replace('●','').trim(),linked=Boolean(getSync()),good=linked&&status.startsWith('متزامن');
+  const shown=key=>key?docDate({dateKey:key}):'لا توجد بعد',built=new Date(document.lastModified),info=companyInfo();
+  const card=(title,tone,main,sub,buttons)=>`<div class="sys-card"><h3>${title}</h3><p class="sys-state ${tone}">${main}</p><small>${sub}</small><div>${buttons.map(([text,run])=>`<button type="button" class="btn btn-dark btn-sm" onclick="${run}">${text}</button>`).join('')}</div></div>`;
+  box.innerHTML=
+    card('السيرفر والمزامنة',good?'ok':linked?'warn':'bad',escapeHtml(status),isServer()?'متصل بالسيرفر':linked?'مربوط عن طريق Google Drive':'هذا الجهاز غير متصل بالسيرفر',linked?[['مزامنة الآن','syncNow(true)'],['التفاصيل','openSyncModal()']]:[['تسجيل الدخول','openSyncModal()']])+
+    card('النسخ الاحتياطية','',isServer()?`السيرفر: ${shown(localStorage.getItem(SERVER_BACKUP))}`:`Excel: ${shown(localStorage.getItem(LAST_EXPORT))}`,isServer()?`آخر نسخة Excel من هذا الجهاز: ${shown(localStorage.getItem(LAST_EXPORT))}`:'النسخة اليومية تعمل بعد الدخول على السيرفر',[['تصدير واستيراد Excel','openExcelModal()'],...(isServer()?[['استرجاع نسخة','openBackups()']]:[])])+
+    card('بيانات الشركة','',escapeHtml(`${companyName()} ${companyLine()}`),escapeHtml(info.phone||info.address||'أضف الهاتف والعنوان ليظهرا في الفاتورة'),[['تعديل البيانات','openCompanyModal()']])+
+    card('نسخة البرنامج',updateReady?'warn':'',updateReady?'يوجد تحديث جديد':`${docDate({dateKey:localDateKey(built)})} ${docTime({createdAt:built.toISOString()})}`,location.protocol==='file:'?'نسخة محفوظة على الجهاز':'تتحدّث تلقائيًا',[['البحث عن تحديث','findUpdate()']]);
+}
+function openBackups(){openSyncModal();const box=document.querySelector('#serverPanel details');if(box.open)showBackups();else box.open=true}
+async function findUpdate(){
+  if(location.protocol==='file:')return moveToSite();
+  try{if(!(await fetch(location.pathname,{method:'HEAD',cache:'no-store'})).ok)throw new Error('server')}
+  catch(error){return notify('تعذر الاتصال بالموقع. تأكد من الإنترنت.')}
+  await checkUpdate();dashSystem();notify(updateReady?'يوجد تحديث جديد':'البرنامج على آخر نسخة');
+}
+function renderDashExtras(month,debtors){
+  const alerts=dashAlerts(debtors);
+  document.getElementById('dashAlerts').innerHTML=alerts.length?alerts.map(([tone,text,button,run])=>`<li class="${tone}"><span>${text}</span><button type="button" class="btn btn-dark btn-sm" onclick="${run}">${button}</button></li>`).join(''):'<li class="ok"><span>لا يوجد ما يحتاج انتباهك الآن</span></li>';
+  document.getElementById('dashTopItems').innerHTML=dashTopItems(month);
+  dashSections();dashSystem();
+}
 function renderDashboard(){
   const set=(id,text)=>document.getElementById(id).textContent=text;
   const today=new Date(),todayKey=localDateKey(today),monthStart=todayKey.slice(0,8)+'01';
@@ -2374,6 +2451,12 @@ function renderDashboard(){
   set('dashStockSub',`عدد الأصناف: ${db.items.length}`);
   document.getElementById('topDebtors').innerHTML=debtors.length?`<ul class="debtors">${debtors.slice(0,6).map(c=>`<li><button onclick="showSupplierStatement(${c.id})" title="عرض كشف الحساب"><span>${escapeHtml(c.name)}</span><strong>${money(c.balance)}</strong></button></li>`).join('')}</ul>`:'<div class="empty">لا توجد مديونيات على العملاء</div>';
   renderSalesChart('dashChart',14,date=>String(date.getDate()));
+  const lastMonth=between(localDateKey(lastStart),localDateKey(lastEnd)),lastSpent=sumAmounts(expensesIn(localDateKey(lastStart),localDateKey(lastEnd)));
+  dashDelta('dashTodayDelta',sum(todaySales),sum(salesOn(localDateKey(yesterday))));
+  dashDelta('dashMonthDelta',sum(month),sum(lastMonth));
+  dashDelta('dashProfitDelta',profit-spent,round2(lastMonth.reduce((n,i)=>n+invoiceProfit(i),0))-lastSpent);
+  dashDelta('dashExpensesDelta',spent,lastSpent,false);
+  renderDashExtras(month,debtors);
   renderBackupNotice();
   renderLowStock();
   const rows=[...db.invoices].reverse().slice(0,8);
