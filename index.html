@@ -366,24 +366,14 @@
 
   <section id="reports" class="page">
     <div class="box">
-      <div class="box-head"><h2>التقرير المحاسبي والمخزني</h2><div class="actions"><button class="btn btn-dark btn-sm" onclick="printSection('reportPrintArea')">طباعة التقرير</button><button class="btn btn-success btn-sm" onclick="exportReportExcel()">تصدير Excel</button></div></div>
       <div class="filter-bar">
-        <div class="field"><label>من تاريخ</label><input id="reportFrom" type="date"></div>
-        <div class="field"><label>إلى تاريخ</label><input id="reportTo" type="date"></div>
-        <button class="btn btn-primary" onclick="renderReports()">عرض التقرير</button>
+        <div class="field" style="width:220px"><label for="reportType">نوع التقرير</label><select id="reportType" onchange="renderReports()"><option value="full">التقرير الشامل</option><option value="sales">المبيعات والأرباح</option><option value="expenses">المصروفات</option><option value="debts">المديونيات</option><option value="stock">المخزون</option></select></div>
+        <div class="field" id="reportPeriodField"><label for="reportPeriod">الفترة</label><select id="reportPeriod" onchange="setReportPeriod(this.value)"><option value="today">اليوم</option><option value="week">آخر 7 أيام</option><option value="month" selected>هذا الشهر</option><option value="last">الشهر الماضي</option><option value="year">هذه السنة</option><option value="all">كل الفترات</option><option value="custom">فترة أحددها</option></select></div>
+        <div id="reportDates" class="filter-bar" style="display:none"><div class="field"><label for="reportFrom">من تاريخ</label><input id="reportFrom" type="date" onchange="renderReports()"></div><div class="field"><label for="reportTo">إلى تاريخ</label><input id="reportTo" type="date" onchange="renderReports()"></div></div>
       </div>
+      <div class="modal-actions" style="justify-content:flex-start"><button type="button" class="btn btn-primary" data-print="color" onclick="printReport(false)">طباعة أو حفظ PDF</button><button type="button" class="btn btn-dark" data-print="mono" onclick="printReport(true)">طباعة أبيض وأسود</button><button type="button" class="btn btn-dark" onclick="exportReportExcel()">تصدير Excel</button></div>
     </div>
-    <div id="reportPrintArea" class="print-area">
-      <div class="report-grid" id="reportCards"></div>
-      <div class="dashboard-grid" style="margin-top:16px">
-        <div class="box"><h2>مبيعات آخر 7 أيام</h2><div id="salesChart" class="mini-chart"></div></div>
-        <div class="box"><h2>أعلى الأصناف مبيعاً</h2><div id="topItems" class="table-wrap"></div></div>
-      </div>
-      <div class="box"><h2>المصروفات حسب البند</h2><div id="reportExpenses" class="table-wrap"></div></div>
-      <div class="box"><h2>تفاصيل المبيعات والمرتجعات</h2><div id="reportInvoices" class="table-wrap"></div></div>
-      <div class="box"><h2>حالة المخزون والتنبيه عند النقص</h2><div id="reportInventory" class="table-wrap"></div></div>
-      <div class="box"><h2>مديونية العملاء</h2><div id="reportCredit" class="table-wrap"></div></div>
-    </div>
+    <div id="reportPrintArea" class="print-area"></div>
   </section>
 
   <section id="contacts" class="page">
@@ -736,9 +726,10 @@ function exportStatementExcel(){
 function exportReportExcel(){
   const invoices=reportInvoices(),expenses=expensesIn(document.getElementById('reportFrom').value,document.getElementById('reportTo').value);
   if(!invoices.length&&!expenses.length)return notify('لا توجد فواتير أو مصروفات في الفترة المحددة');
-  const profit=round2(invoices.reduce((sum,i)=>sum+invoiceProfit(i),0)),spent=sumAmounts(expenses);
-  const summary=excelTable('ملخص الربح',['البيان','المبلغ'],[['ربح المبيعات',excelMoney(profit)],['المصروفات',excelMoney(spent)],excelRow(['صافي الربح',excelMoney(round2(profit-spent))],'total')],[180,120]);
-  downloadExcel([invoicesSheet(invoices,true),expensesSheet(expenses),summary],`تقرير-الفواتير-${localDateKey()}.xls`);
+  const {from,to}=reportRange(),sums=reportFigures(from,to),line=(label,value,kind)=>kind?excelRow([label,excelMoney(value)],kind):[label,excelMoney(value)];
+  const summary=excelTable('ملخص الأرباح',['البيان','المبلغ'],[line('إجمالي المبيعات',sums.sales),line('المرتجعات',-sums.returns),line('صافي المبيعات',sums.net,'total'),line('تكلفة البضاعة المباعة',-sums.cost),line('ربح المبيعات',sums.gross,'total'),line('المصروفات',-sums.spent),line('صافي الربح',sums.profit,'total')],[190,120]);
+  const items=excelTable('المبيعات حسب الصنف',['الصنف','رقم الصنف','الكمية','المبيعات','الربح'],itemMovement(invoices).sort((a,b)=>b.sales-a.sales).map(row=>[row.name,row.number,row.qty,excelMoney(row.sales),excelMoney(row.profit)]),[220,120,70,110,110]);
+  downloadExcel([summary,items,invoicesSheet(invoices,true),expensesSheet(expenses)],`تقرير-${localDateKey()}.xls`);
   notify('تم تصدير التقرير بصيغة Excel.');
 }
 function ensureExcelBackupData(){
@@ -2325,56 +2316,144 @@ function updateInvoiceItemPriceLabels(){
   if(label)label.textContent=document.getElementById('invoiceType').value==='return'?'سعر القطعة في الفاتورة الأصلية':'سعر القطعة بالمخزن';
 }
 
-function reportInvoices(){
-  const from=document.getElementById('reportFrom').value;
-  const to=document.getElementById('reportTo').value;
-  return db.invoices.filter(i=>{
-    if(!i.dateKey)return true;
-    return (!from||i.dateKey>=from)&&(!to||i.dateKey<=to);
-  });
+/* ===== التقارير: ورقة رسمية تظهر على الشاشة كما تُطبع ===== */
+const REPORT_TYPES={full:'التقرير الشامل',sales:'تقرير المبيعات والأرباح',expenses:'تقرير المصروفات',debts:'تقرير المديونيات',stock:'تقرير المخزون'};
+const REPORT_CSS=`
+.rep h2{font-size:15px;color:#1b2f55;margin:0 0 8px;padding-right:9px;border-right:4px solid #c62f2b;line-height:1.3;break-after:avoid}
+.rep-sec{margin-top:18px}.rep-keep{break-inside:avoid}.rep-note{color:#56647a;font-size:11.5px;margin:-3px 0 8px}
+.rep-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px;border:1px solid #d5dce7;border-right:4px solid #1b2f55;border-radius:6px;margin-top:10px;padding:8px 14px}.rep-bar small{color:#56647a}.rep-bar strong{color:#1b2f55}
+.rep-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}.rep-kpi{border:1px solid #d5dce7;border-radius:8px;padding:10px 12px;break-inside:avoid}.rep-kpi small{display:block;color:#56647a;font-size:11.5px}.rep-kpi strong{display:block;font-size:17px;color:#1b2f55;white-space:nowrap}.rep-kpi.main{background:#1b2f55;border-color:#1b2f55}.rep-kpi.main strong{color:#fff}.rep-kpi.main small{color:#cdd8ea}
+.rep-kpi em{display:block;font-style:normal;font-size:11px;color:#56647a}.rep-kpi em.up{color:#0f5c38}.rep-kpi em.down{color:#a32020}.rep-kpi.main em{color:#fff}
+.rep-points{margin:0;padding:0 18px 0 0}.rep-points li{margin:3px 0}
+.rep-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.inv.rep table{min-width:0}.inv.rep th,.inv.rep td{font-size:11.5px;padding:6px 8px}.rep td.n{white-space:nowrap}.rep tr.sum td{font-weight:700;background:#eef2f8;border-top:1.5px solid #1b2f55}.rep tr.grand td{font-weight:700;background:#1b2f55;color:#fff}.rep .neg{color:#a32020;font-weight:700}.rep tr.grand .neg{color:#fff}
+.rep-chart{display:flex;height:150px;break-inside:avoid}.rep-chart>div{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}.rep-chart i{display:block;width:70%;max-width:24px;background:#2457a6;border-radius:4px 4px 0 0}.rep-chart b{font-size:10px;font-weight:600;white-space:nowrap}.rep-chart span{align-self:stretch;height:18px;text-align:center;font-size:9.5px;color:#56647a;border-top:1px solid #8391a6;padding-top:2px;white-space:nowrap}
+.rep-share{display:block;height:7px;border-radius:4px;background:#e9f0fa;min-width:70px}.rep-share b{display:block;height:100%;border-radius:4px;background:#2457a6}
+.rep-end{margin-top:22px;padding-top:8px;border-top:1px solid #d5dce7;color:#56647a;font-size:11px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.rep-none{color:#56647a;padding:8px 0}
+@media screen{.report-paper{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:26px;max-width:940px;margin:0 auto;box-shadow:0 4px 18px #0f1a3012}.rep-scroll{overflow-x:auto}}
+@media screen and (max-width:700px){.report-paper{padding:14px}.rep-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rep-two{grid-template-columns:minmax(0,1fr)}.rep-kpi strong{font-size:15px}.inv.rep th,.inv.rep td{padding:6px 5px;font-size:11px}}
+`;
+const REPORT_MONO='.rep h2{color:#000;border-color:#000}.rep-kpi.main{background:#fff;border:2px solid #000}.rep-kpi strong,.rep-kpi.main strong,.rep-kpi small,.rep-kpi.main small,.rep-kpi em,.rep-kpi.main em,.rep .neg,.rep-bar strong,.rep-bar small{color:#000}.rep-bar{border-color:#000}.rep tr.sum td,.rep tr.grand td{background:#fff;color:#000;border-top:2px solid #000}.rep tr.grand .neg{color:#000}.rep-chart i,.rep-share b{background:#444}.rep-share{background:#e6e6e6}';
+document.head.insertAdjacentHTML('beforeend',`<style>${REPORT_CSS}</style>`);
+function reportRange(){return {from:document.getElementById('reportFrom').value,to:document.getElementById('reportTo').value}}
+function invoicesIn(from,to){return db.invoices.filter(i=>{const key=entryDateKey(i);return key?(!from||key>=from)&&(!to||key<=to):!from&&!to})}
+function reportInvoices(){const {from,to}=reportRange();return invoicesIn(from,to)}
+// الفترات الجاهزة تُحسب من تاريخ اليوم كل مرة
+function fillReportPeriod(){
+  const value=document.getElementById('reportPeriod').value;
+  const now=new Date(),y=now.getFullYear(),m=now.getMonth(),day=(...parts)=>localDateKey(new Date(...parts)),today=localDateKey(now);
+  const range={today:[today,today],week:[day(y,m,now.getDate()-6),today],month:[day(y,m,1),today],last:[day(y,m-1,1),day(y,m,0)],year:[day(y,0,1),today],all:['','']}[value];
+  if(range)['reportFrom','reportTo'].forEach((id,index)=>document.getElementById(id).value=range[index]);
+}
+function setReportPeriod(){renderReports()}
+// الفترة السابقة المماثلة: نفس الأيام من الشهر الماضي إذا بدأت الفترة أول الشهر، وإلا نفس عدد الأيام قبلها
+function previousRange(from,to){
+  if(!from||!to||from>to)return null;
+  const [y,m,d]=from.split('-').map(Number),[ty,tm,td]=to.split('-').map(Number),day=(...parts)=>localDateKey(new Date(...parts));
+  if(d===1&&y===ty&&m===tm){
+    const full=td===new Date(y,m,0).getDate(),last=new Date(y,m-1,0).getDate();
+    return {from:day(y,m-2,1),to:day(y,m-2,full?last:Math.min(td,last))};
+  }
+  const days=Math.round((Date.UTC(ty,tm-1,td)-Date.UTC(y,m-1,d))/86400000)+1;
+  return {from:day(y,m-1,d-days),to:day(y,m-1,d-1)};
+}
+function reportFigures(from,to){
+  const invoices=invoicesIn(from,to),expenses=expensesIn(from,to),sum=list=>round2(list.reduce((n,i)=>n+Number(i.total||0),0));
+  const sales=sum(invoices.filter(i=>i.type==='sale')),returns=-sum(invoices.filter(i=>i.type==='return')),net=round2(sales-returns);
+  const gross=round2(invoices.reduce((n,i)=>n+invoiceProfit(i),0)),spent=round2(sumAmounts(expenses));
+  return {invoices,expenses,sales,returns,net,gross,cost:round2(net-gross),spent,profit:round2(gross-spent)};
+}
+function reportBuckets(invoices,from,to){
+  const keys=invoices.map(entryDateKey).filter(Boolean).sort();
+  from=from||keys[0];to=to||localDateKey();if(!from||from>to)return {unit:'',list:[]};
+  const start=new Date(`${from}T12:00`),days=Math.round((new Date(`${to}T12:00`)-start)/86400000)+1,unit=days<=31?'day':days<=120?'week':'month',list=[],totals={};
+  invoices.filter(i=>i.type==='sale').forEach(i=>{const key=entryDateKey(i);totals[key]=(totals[key]||0)+Number(i.total||0)});
+  for(let n=0;n<days;n++){
+    const date=new Date(start);date.setDate(start.getDate()+n);const key=localDateKey(date),mark=unit==='day'?n:unit==='week'?Math.floor(n/7):key.slice(0,7);
+    if(!list.length||list.at(-1).mark!==mark)list.push({mark,key,label:unit==='month'?`${date.getMonth()+1}/${String(date.getFullYear()).slice(2)}`:unit==='week'?`${date.getDate()}/${date.getMonth()+1}`:String(date.getDate()),value:0});
+    list.at(-1).value+=totals[key]||0;
+  }
+  return {unit,list};
+}
+function lastMoveOf(contact){
+  return [...db.invoices.filter(i=>Number(i.customerId)===contact.id),...db.collections.filter(c=>Number(c.customerId)===contact.id),...db.vouchers.filter(v=>Number(v.contactId)===contact.id),...db.purchases.filter(p=>Number(p.supplierId)===contact.id)].map(entryDateKey).filter(Boolean).sort().at(-1)||'';
+}
+function reportHtml(type,from,to,limit=Infinity){
+  const e=escapeHtml,date=key=>docDate({dateKey:key}),count=value=>Number(value||0).toLocaleString('en-US',{maximumFractionDigits:2});
+  const amount=value=>value<0?`<span class="neg">${money(value)}</span>`:money(value),percent=(part,whole)=>whole>0?`${Math.round(part/whole*100)}%`:'-';
+  const now=reportFigures(from,to),before=previousRange(from,to),old=before&&reportFigures(before.from,before.to),items=itemMovement(now.invoices).filter(row=>row.qty||row.sales);
+  const section=(title,body,note='',keep=false)=>`<div class="rep-sec${keep?' rep-keep':''}"><h2>${title}</h2>${note?`<div class="rep-note">${note}</div>`:''}${body}</div>`;
+  // الأعمدة التي تبدأ بـ # أرقام لا تنكسر على سطرين
+  const table=(heads,rows,foot,none='لا توجد بيانات في هذه الفترة')=>{
+    if(!rows.length)return `<div class="rep-none">${none}</div>`;
+    const cells=row=>row.map((cell,index)=>`<td${heads[index].startsWith('#')?' class="n"':''}>${cell}</td>`).join('');
+    return `<div class="rep-scroll"><table><thead><tr>${heads.map(head=>`<th>${head.replace('#','')}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,limit).map(row=>`<tr>${cells(row)}</tr>`).join('')}${foot?`<tr class="sum">${cells(foot)}</tr>`:''}</tbody></table></div>${rows.length>limit?`<div class="rep-note" style="margin-top:6px">يظهر هنا أول ${limit} من ${count(rows.length)}. الباقي يظهر كاملًا في الطباعة.</div>`:''}`;
+  };
+  const change=(value,past,goodUp=true)=>{
+    if(!old||!(past>0))return '';
+    const step=Math.round((value-past)/past*100);
+    return step?`<em class="${(step>0)===goodUp?'up':'down'}">${step>0?'▲':'▼'} ${count(Math.abs(step))}% عن السابقة</em>`:'<em>مثل الفترة السابقة</em>';
+  };
+  const kpi=(label,value,extra='',main='')=>`<div class="rep-kpi ${main}"><small>${label}</small><strong>${value}</strong>${extra}</div>`;
+  const kpis=list=>`<div class="rep-kpis">${list.join('')}</div>`;
+  const part=(title,number,model)=>`${e(title)}${model?` <small>${e(model)}</small>`:''}<br><small>رقم <bdi dir="ltr">${e(number||'-')}</bdi></small>`;
+  const share=(value,most)=>`<span class="rep-share"><b style="width:${most>0?Math.max(2,Math.round(value/most*100)):0}%"></b></span>`;
+  const debtors=db.contacts.filter(c=>c.type==='customer').map(c=>({...c,balance:round2(customerBalance(c.id))})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance),owed=round2(debtors.reduce((n,c)=>n+c.balance,0));
+  const suppliers=db.contacts.filter(c=>c.type==='supplier').map(c=>({...c,balance:supplierBalance(c.id)})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance),due=round2(suppliers.reduce((n,c)=>n+c.balance,0));
+  const stockCost=round2(db.items.reduce((n,i)=>n+i.qty*i.cost,0)),stockSale=round2(db.items.reduce((n,i)=>n+i.qty*i.price,0)),drawer=cashNow(),short=db.items.filter(isLowStock).sort((a,b)=>a.qty-b.qty);
+  const bestSeller=[...items].sort((a,b)=>b.sales-a.sales),bestProfit=[...items].sort((a,b)=>b.profit-a.profit)[0],chart=reportBuckets(now.invoices,from,to),peak=Math.max(0,...chart.list.map(b=>b.value));
+  const parts={
+    summary:()=>kpis([kpi('صافي الربح',money(now.profit),change(now.profit,old?.profit),'main'),kpi('صافي المبيعات',money(now.net),change(now.net,old?.net)),kpi('المصروفات',money(now.spent),change(now.spent,old?.spent,false)),kpi('عدد فواتير البيع',count(now.invoices.filter(i=>i.type==='sale').length),change(now.invoices.filter(i=>i.type==='sale').length,old?.invoices.filter(i=>i.type==='sale').length))]),
+    detail:()=>{
+      const sold=now.invoices.filter(i=>i.type==='sale'),total=list=>round2(list.reduce((n,i)=>n+Number(i.total||0),0));
+      return kpis([kpi('مبيعات نقدية',money(total(sold.filter(i=>i.payment==='cash')))),kpi('مبيعات آجلة',money(total(sold.filter(i=>i.payment!=='cash')))),kpi('خصومات المبيعات',money(round2(now.invoices.reduce((n,i)=>n+(i.type==='sale'?1:-1)*Number(i.discount||0),0)))),kpi('المشتريات',money(total(db.purchases.filter(p=>(!from||p.dateKey>=from)&&(!to||p.dateKey<=to)))))]);
+    },
+    points:()=>{
+      const best=chart.unit==='day'&&peak>0?chart.list.find(b=>b.value===peak):null,list=[
+        now.net>0&&`صافي الربح ${percent(now.profit,now.net)} من صافي المبيعات${now.profit<0?'، أي أن الفترة انتهت بخسارة':''}.`,
+        bestSeller[0]?.sales>0&&`الأعلى مبيعًا: ${e(bestSeller[0].name)} بقيمة ${money(bestSeller[0].sales)}، وهو ${percent(bestSeller[0].sales,now.net)} من المبيعات.`,
+        bestProfit?.profit>0&&`الأعلى ربحًا: ${e(bestProfit.name)} بربح ${money(bestProfit.profit)}.`,
+        best&&`أعلى يوم بيع: ${date(best.key)} بمبيعات ${money(best.value)}.`,
+        now.expenses.length&&`أكبر بند مصروفات: ${e(groupExpenses(now.expenses)[0][0])} بمبلغ ${money(groupExpenses(now.expenses)[0][1])}.`,
+        type==='full'&&short.length&&`${count(short.length)} من الأصناف وصل للحد الأدنى أو نفد.`].filter(Boolean);
+      return list.length?section('أبرز النقاط',`<ul class="rep-points">${list.map(text=>`<li>${text}</li>`).join('')}</ul>`,'',true):'';
+    },
+    income:()=>section('قائمة الأرباح',`<table><thead><tr><th>البيان</th><th>المبلغ</th>${old?'<th>الفترة السابقة</th>':''}</tr></thead><tbody>${[['إجمالي المبيعات','sales'],['المرتجعات','returns',-1],['صافي المبيعات','net',1,'sum'],['تكلفة البضاعة المباعة','cost',-1],['ربح المبيعات','gross',1,'sum'],['المصروفات','spent',-1],['صافي الربح','profit',1,'grand']].map(([label,key,sign=1,kind=''])=>{const show=value=>sign<0?(value>0?`(${money(value)})`:money(-value||0)):amount(value);return `<tr class="${kind}"><td>${label}</td><td class="n">${show(now[key])}</td>${old?`<td class="n">${show(old[key])}</td>`:''}</tr>`}).join('')}</tbody></table>`,'المبالغ بين القوسين تُخصم.',true),
+    trend:()=>chart.list.length&&peak>0?section(`المبيعات ${({day:'اليومية',week:'الأسبوعية',month:'الشهرية'})[chart.unit]}`,`<div class="rep-chart" role="img" aria-label="أعلى قيمة ${money(peak)}">${chart.list.map((b,index)=>`<div title="${b.label}: ${money(b.value)}">${b.value===peak&&chart.list.findIndex(x=>x.value===peak)===index?`<b>${Math.round(b.value).toLocaleString('en-US')}</b>`:''}${b.value>0?`<i style="height:${Math.max(2,Math.round(b.value/peak*110))}px"></i>`:''}<span>${chart.list.length<=16||index%2===0?b.label:''}</span></div>`).join('')}</div>`,chart.unit==='week'?'كل عمود أسبوع يبدأ بالتاريخ المكتوب تحته.':'',true):'',
+    balances:()=>section('الأرصدة الآن',kpis([kpi('الموجود في الخزنة',drawer===null?'-':money(drawer)),kpi('مستحق لنا على العملاء',money(owed)),kpi('مستحق علينا للموردين',money(due)),kpi('قيمة المخزون بالتكلفة',money(stockCost))]),'أرصدة وقت إصدار التقرير، وليست أرصدة نهاية الفترة.',true),
+    items:()=>section(type==='sales'?'المبيعات حسب الصنف':'أعلى 10 أصناف مبيعًا',table(['الصنف','#الكمية','#المبيعات','#الربح','#نسبة الربح'],(type==='sales'?bestSeller:bestSeller.slice(0,10)).map(row=>[part(row.name,row.number,row.item?.model),count(row.qty),amount(row.sales),amount(row.profit),percent(row.profit,row.sales)]),type==='sales'?['الإجمالي',count(items.reduce((n,r)=>n+r.qty,0)),amount(now.net),amount(now.gross),percent(now.gross,now.net)]:null),'بعد المرتجعات والخصومات.'),
+    expenses:()=>section('المصروفات حسب البند',table(['البند','#المبلغ','#النسبة',''],groupExpenses(now.expenses).map(([name,value],index,all)=>[e(name),money(value),percent(value,now.spent),share(value,all[0][1])]),['الإجمالي',money(now.spent),'100%',''],'لا توجد مصروفات في هذه الفترة'),'',true),
+    expenseList:()=>section('تفاصيل المصروفات',table(['#التاريخ','البند','البيان','مدفوع من','#المبلغ'],[...now.expenses].sort((a,b)=>a.dateKey.localeCompare(b.dateKey)||a.id-b.id).map(x=>[docDate(x),e(x.category),e(x.note||'-'),channelName(x),money(x.amount)]),['الإجمالي','','','',money(now.spent)],'لا توجد مصروفات في هذه الفترة')),
+    invoices:()=>section('فواتير البيع والمرتجعات',table(['#رقم','#التاريخ','العميل','النوع','الدفع','#الإجمالي','#الربح'],now.invoices.map(i=>[i.id,e(docDate(i)),e(contactName(i.customerId)),i.type==='sale'?'بيع':'مرتجع',i.type==='sale'?paymentLabel(i):'-',amount(i.total),amount(round2(invoiceProfit(i)))]),['الإجمالي','','','','',amount(now.net),amount(now.gross)],'لا توجد فواتير في هذه الفترة')),
+    debtors:()=>section('مستحق لنا على العملاء',table(['العميل','#الهاتف','#آخر حركة','#المستحق','#النسبة'],(type==='full'?debtors.slice(0,10):debtors).map(c=>[e(c.name),`<bdi dir="ltr">${e(c.phone||'-')}</bdi>`,lastMoveOf(c)?date(lastMoveOf(c)):'-',money(c.balance),percent(c.balance,owed)]),[type==='full'&&debtors.length>10?`إجمالي كل العملاء (${count(debtors.length)})`:'الإجمالي','','',money(owed),'100%'],'لا توجد مديونيات على العملاء'),type==='full'&&debtors.length>10?'أعلى 10 عملاء، والقائمة الكاملة في تقرير المديونيات.':''),
+    suppliers:()=>section('مستحق علينا للموردين',table(['المورد','#الهاتف','#آخر حركة','#المستحق','#النسبة'],suppliers.map(c=>[e(c.name),`<bdi dir="ltr">${e(c.phone||'-')}</bdi>`,lastMoveOf(c)?date(lastMoveOf(c)):'-',money(c.balance),percent(c.balance,due)]),['الإجمالي','','',money(due),'100%'],'لا توجد مستحقات للموردين')),
+    shortage:()=>section('أصناف تحتاج شراء',table(['الصنف','#المتاح','#الحد الأدنى','الحالة'],short.map(i=>[part(i.name,productNumber(i),i.model),count(i.qty),count(minQty(i)),i.qty<=0?'<span class="neg">نفد</span>':'قارب على النفاد']),null,'كل الأصناف متوفرة بكميات كافية')),
+    stock:()=>section('جرد الأصناف',table(['الصنف','#الكمية','#التكلفة','#سعر البيع','#القيمة بالتكلفة','#القيمة بالبيع'],[...db.items].sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(i=>[part(i.name,productNumber(i),i.model),count(i.qty),money(i.cost),money(i.price),money(round2(i.qty*i.cost)),money(round2(i.qty*i.price))]),['الإجمالي',count(db.items.reduce((n,i)=>n+Number(i.qty||0),0)),'','',money(stockCost),money(stockSale)],'لا توجد أصناف')),
+    stockHead:()=>kpis([kpi('قيمة المخزون بالتكلفة',money(stockCost),'','main'),kpi('قيمته بسعر البيع',money(stockSale)),kpi('عدد الأصناف',count(db.items.length)),kpi('تحتاج شراء',count(short.length))]),
+    debtHead:()=>kpis([kpi('مستحق لنا',money(owed),'','main'),kpi('مستحق علينا',money(due)),kpi('الفرق',amount(round2(owed-due))),kpi('عملاء عليهم مديونية',count(debtors.length))]),
+    expenseHead:()=>kpis([kpi('إجمالي المصروفات',money(now.spent),change(now.spent,old?.spent,false),'main'),kpi('عدد المصروفات',count(now.expenses.length)),kpi('ربح المبيعات',money(now.gross)),kpi('المصروفات من الربح',percent(now.spent,now.gross))])
+  };
+  const plan={full:['summary','detail','points','income','trend','balances','items','expenses','debtors','shortage','invoices'],sales:['summary','detail','points','income','trend','items','invoices'],expenses:['expenseHead','expenses','expenseList'],debts:['debtHead','debtors','suppliers'],stock:['stockHead','shortage','stock']}[type];
+  const timed=!['debts','stock'].includes(type),period=!timed?`حتى ${date(localDateKey())}`:from&&to?(from===to?date(from):`من ${date(from)} إلى ${date(to)}`):from?`من ${date(from)}`:to?`حتى ${date(to)}`:'كل الفترات';
+  return `<div class="inv rep"><div class="inv-top"><div class="inv-logo">${LOGO_SVG}<div><b>${e(companyName())}</b><span>${e(companyLine())}</span></div></div><div class="inv-title"><strong>${REPORT_TYPES[type]}</strong><bdi>${date(localDateKey())}</bdi></div></div>${companyStrip()}
+    <div class="rep-bar"><span><small>الفترة: </small><strong>${period}</strong></span>${timed&&before?`<span><small>المقارنة مع: من ${date(before.from)} إلى ${date(before.to)}</small></span>`:''}</div>
+    ${plan.map(name=>parts[name]()).join('')}
+    <div class="rep-end"><span>صدر من برنامج ${e(companyName())} ${e(companyLine())}</span><span>${date(localDateKey())} ${docTime({createdAt:new Date().toISOString()})}</span></div></div>`;
 }
 function renderReports(){
-  const invoices=reportInvoices();
-  const sales=invoices.filter(i=>i.type==='sale').reduce((n,i)=>n+i.total,0);
-  const returns=invoices.filter(i=>i.type==='return').reduce((n,i)=>n+Math.abs(i.total),0);
-  const net=sales-returns;
-  const expenses=expensesIn(document.getElementById('reportFrom').value,document.getElementById('reportTo').value),spent=sumAmounts(expenses);
-  const salesProfit=round2(invoices.reduce((sum,invoice)=>sum+invoiceProfit(invoice),0));
-  const voucherOut=db.vouchers.reduce((n,v)=>n+(v.type==='payment'?v.amount:0),0);
-  const receivables=db.contacts.filter(c=>c.type==='customer').reduce((n,c)=>n+Math.max(0,customerBalance(c.id)),0);
-  document.getElementById('reportCards').innerHTML=`
-    <div class="report-card"><small>إجمالي المبيعات</small><strong>${money(sales)}</strong></div>
-    <div class="report-card"><small>المرتجعات</small><strong>${money(returns)}</strong></div>
-    <div class="report-card"><small>صافي المبيعات</small><strong>${money(net)}</strong></div>
-    <div class="report-card"><small>خصومات المبيعات</small><strong>${money(invoices.reduce((n,i)=>n+(i.type==='sale'?1:-1)*Number(i.discount||0),0))}</strong></div>
-    <div class="report-card"><small>ربح المبيعات</small><strong>${money(salesProfit)}</strong></div>
-    <div class="report-card"><small>المصروفات</small><strong>${money(spent)}</strong></div>
-    <div class="report-card"><small>صافي الربح بعد المصروفات</small><strong>${money(salesProfit-spent)}</strong></div>
-    <div class="report-card"><small>المديونية المستحقة</small><strong>${money(receivables)}</strong></div>
-    <div class="report-card"><small>سندات الصرف</small><strong>${money(voucherOut)}</strong></div>
-    <div class="report-card"><small>المشتريات</small><strong>${money(db.purchases.filter(p=>(!reportFrom.value||p.dateKey>=reportFrom.value)&&(!reportTo.value||p.dateKey<=reportTo.value)).reduce((sum,p)=>sum+p.total,0))}</strong></div>
-    <div class="report-card"><small>مستحقات الموردين</small><strong>${money(supplierPayables())}</strong></div>
-    <div class="report-card"><small>عدد الفواتير</small><strong>${invoices.length}</strong></div>`;
-
-  document.getElementById('reportExpenses').innerHTML=expenseCategoryTable(expenses);
-  renderSalesChart('salesChart',7,date=>date.toLocaleDateString('ar-EG',{weekday:'short'}));
-
-  const itemSales={};invoices.forEach(invoice=>invoiceLines(invoice).forEach(line=>{
-    const entry=itemSales[line.itemName]||(itemSales[line.itemName]={qty:0,sales:0});
-    const saleSign=invoice.type==='return'?-1:1;
-    entry.qty+=saleSign*Number(line.qty||0);
-    const gross=invoice.discount?invoiceGross(invoice):0;
-    entry.sales+=Number(line.total||0)*(gross?Math.abs(invoice.total)/gross:1);
-  }));
-  const top=Object.entries(itemSales).sort((a,b)=>b[1].qty-a[1].qty).slice(0,5);
-  document.getElementById('topItems').innerHTML=top.length?`<table><thead><tr><th>الصنف</th><th>صافي الكمية المباعة</th><th>صافي المبيعات</th></tr></thead><tbody>${top.map(([name,data])=>`<tr><td>${escapeHtml(name)}</td><td>${data.qty}</td><td>${money(data.sales)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">لا توجد مبيعات للفترة</div>';
-
-  document.getElementById('reportInvoices').innerHTML=invoices.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>العميل</th><th>الأصناف</th><th>الكمية</th><th>النوع</th><th>الدفع</th><th>الإجمالي</th><th>الربح</th></tr></thead><tbody>${invoices.map(i=>`<tr><td>${i.id}</td><td>${escapeHtml(docDate(i))}</td><td>${escapeHtml(contactName(i.customerId))}</td><td>${invoiceItemNamesHtml(i)}</td><td>${invoiceQuantity(i)}</td><td>${i.type==='sale'?'بيع':'مرتجع'}</td><td>${i.payment==='cash'?'نقدي':'آجل'}</td><td>${money(i.total)}</td><td>${money(invoiceProfit(i))}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">لا توجد حركات للفترة المحددة</div>';
-
-  document.getElementById('reportInventory').innerHTML=db.items.length?`<table><thead><tr><th>الصنف</th><th>موديل السيارة</th><th>رقم الصنف</th><th>الباركود</th><th>الكمية المتاحة</th><th>تكلفة المخزون</th><th>الحالة</th></tr></thead><tbody>${db.items.map(i=>`<tr><td>${escapeHtml(i.name)}</td><td>${escapeHtml(i.model||'-')}</td><td><bdi dir="ltr">${escapeHtml(productNumber(i))}</bdi></td><td><bdi dir="ltr">${escapeHtml(i.code||'-')}</bdi></td><td>${i.qty}</td><td>${money(i.qty*i.cost)}</td><td><span class="badge ${isLowStock(i)?'balance':'cash'}">${isLowStock(i)?'مخزون منخفض':'متوفر'}</span></td></tr>`).join('')}</tbody></table>`:'<div class="empty">لا توجد أصناف</div>';
-
-  const customers=db.contacts.filter(c=>c.type==='customer');
-  document.getElementById('reportCredit').innerHTML=customers.length?`<table><thead><tr><th>العميل</th><th>الرصيد المستحق</th><th>الحالة</th></tr></thead><tbody>${customers.map(c=>{const b=customerBalance(c.id);return `<tr><td>${escapeHtml(c.name)}</td><td>${money(b)}</td><td>${b>0?'مستحق':'مسدد'}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">لا يوجد عملاء</div>';
+  fillReportPeriod();
+  const type=document.getElementById('reportType').value,{from,to}=reportRange();
+  document.getElementById('reportPeriodField').style.display=['debts','stock'].includes(type)?'none':'';
+  document.getElementById('reportDates').style.display=!['debts','stock'].includes(type)&&document.getElementById('reportPeriod').value==='custom'?'':'none';
+  document.getElementById('reportPrintArea').innerHTML=from&&to&&from>to?'<div class="empty">تاريخ البداية بعد تاريخ النهاية</div>':`<div class="report-paper">${reportHtml(type,from,to,30)}</div>`;
+}
+function printReport(mono){
+  const type=document.getElementById('reportType').value,{from,to}=reportRange();
+  if(from&&to&&from>to)return notify('تاريخ البداية بعد تاريخ النهاية');
+  rememberPrint(mono);
+  const w=window.open('','','width=1000,height=750');if(!w)return notify('اسمح بالنوافذ المنبثقة للطباعة');
+  w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${escapeHtml(`${companyName()} - ${REPORT_TYPES[type]}${['debts','stock'].includes(type)||!from&&!to?'':` ${from||''} ${to||''}`}`.trim())}</title><style>@page{size:A4 portrait;margin:12mm 12mm 15mm;@bottom-center{content:"صفحة " counter(page) " من " counter(pages);font:10px "Segoe UI",Tahoma,Arial;color:#56647a}}body{margin:0;background:#fff}${PAPER_CSS}${REPORT_CSS}${monoPrint()?MONO_CSS+REPORT_MONO:''}</style></head><body>${printLogo(reportHtml(type,from,to))}</body></html>`);
+  w.document.close();w.focus();w.print();
 }
 function renderAll(){refreshItemIdentityPreview();updateReturnConditionVisibility();renderSelects();renderContacts();renderItems();renderInvoices();renderReturns();renderInvoiceDraft();renderCredit();renderVouchers();renderStatement();renderDashboard();renderReports();renderMovement();renderPurchases();renderExpenses();renderCash();renderLabels();renderPapers();document.getElementById('brandName').textContent=`${companyName()} ${companyLine()}`}
 /* ===== لوحة التحكم: التنبيهات والمقارنات وإدارة البرنامج والأقسام ===== */
