@@ -63,6 +63,9 @@
 .sys-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}.sys-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;display:flex;flex-direction:column;gap:4px}.sys-card h3{margin:0;font-size:.83rem;font-weight:400;color:var(--muted)}.sys-card small{color:var(--muted);overflow-wrap:anywhere}.sys-card>div{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:10px}.sys-state{margin:0;font-weight:700;overflow-wrap:anywhere}.sys-state.ok::before,.sys-state.warn::before,.sys-state.bad::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:7px;background:var(--success)}.sys-state.warn::before{background:#d08a1d}.sys-state.bad::before{background:var(--danger)}
 .section-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.section-grid button{display:flex;align-items:center;gap:12px;text-align:right;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:13px 14px;color:var(--text)}.section-grid svg{flex:none;width:40px;height:40px;padding:9px;border-radius:10px;background:var(--accent-soft);color:var(--accent);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.section-grid span{min-width:0}.section-grid strong{display:block;font-size:.92rem}.section-grid small{color:var(--muted)}
 @media(max-width:1200px){.sys-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){.sys-grid{grid-template-columns:minmax(0,1fr)}.section-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.section-grid button{flex-direction:column;align-items:flex-start;gap:8px;padding:12px}.delta{position:static;display:inline-block;margin-top:4px}}
+#movement .box{scroll-margin-top:12px}#movement table{min-width:520px}#movement th:first-child{width:40%}
+@media(max-width:1000px){#movement .box{scroll-margin-top:70px}}
+@media(max-width:700px){#movement table{min-width:0}#movement th,#movement td{padding:9px 5px;font-size:.82rem}#movement th{white-space:normal}#movement th:first-child{width:auto}#moveEmpty th:nth-child(3),#moveEmpty td:nth-child(3),#moveLow th:nth-child(3),#moveLow td:nth-child(3),#moveBest th:nth-child(5),#moveBest td:nth-child(5),#moveTop th:nth-child(5),#moveTop td:nth-child(5){display:none}}
 </style>
 </head>
 <body>
@@ -81,6 +84,7 @@
   <button class="nav-btn" data-page="cash" onclick="openPage('cash',this)">الخزنة اليومية</button>
   <button class="nav-btn" data-page="statement" onclick="openPage('statement',this)">كشف حساب</button>
   <button class="nav-btn" data-page="inventory" onclick="openPage('inventory',this)">المخزون والأصناف</button>
+  <button class="nav-btn" data-page="movement" onclick="openPage('movement',this)">حركة الأصناف</button>
   <button class="nav-btn" data-page="barcode" onclick="openPage('barcode',this)">الباركود والملصقات</button>
   <button class="nav-btn" data-page="contacts" onclick="openPage('contacts',this)">العملاء والموردون</button>
   <button class="nav-btn" data-page="reports" onclick="openPage('reports',this)">التقارير</button>
@@ -105,7 +109,7 @@
       <button type="button" class="stat" onclick="goPage('contacts')"><small>مستحقات الموردين</small><strong id="dashPayable"></strong><small class="sub" id="dashPayableSub"></small></button>
       <button type="button" class="stat" onclick="goPage('inventory')"><small>قيمة المخزون</small><strong id="dashStock"></strong><small class="sub" id="dashStockSub"></small></button>
     </div>
-    <div class="dashboard-grid"><div class="box"><h2>المبيعات اليومية، آخر 14 يومًا</h2><div id="dashChart" class="mini-chart"></div></div><div class="box"><h2>الأكثر مبيعًا هذا الشهر (بالقطعة)</h2><div id="dashTopItems"></div></div></div>
+    <div class="dashboard-grid"><div class="box"><h2>المبيعات اليومية، آخر 14 يومًا</h2><div id="dashChart" class="mini-chart"></div></div><div class="box"><div class="box-head"><h2>الأكثر مبيعًا هذا الشهر (بالقطعة)</h2><button type="button" class="btn btn-dark btn-sm" onclick="goPage('movement')">التفاصيل</button></div><div id="dashTopItems"></div></div></div>
     <div class="dashboard-grid"><div class="box"><h2>آخر الفواتير</h2><div id="recentInvoices" class="table-wrap"></div></div><div><div class="box"><h2>أعلى العملاء مديونية</h2><div id="topDebtors"></div></div><div class="box"><h2>أصناف قاربت على النفاد</h2><div id="lowStock" class="table-wrap"></div></div></div></div>
     <h2 class="dash-title">إدارة البرنامج</h2>
     <div id="dashSystem" class="sys-grid"></div>
@@ -346,6 +350,20 @@
       </div>
     </div>
   </section>
+  <section id="movement" class="page">
+    <div class="box"><div class="box-head" style="margin:0"><h2>حركة الأصناف</h2><div class="filter-bar"><div class="field"><label for="movePeriod">فترة المبيعات</label><select id="movePeriod" onchange="renderMovement()"><option value="7">آخر 7 أيام</option><option value="30" selected>آخر 30 يومًا</option><option value="90">آخر 3 شهور</option><option value="365">آخر سنة</option><option value="0">كل الفترات</option></select></div><button type="button" class="btn btn-dark" onclick="printMovement()">طباعة</button></div></div></div>
+    <div class="stats">
+      <button type="button" class="stat" onclick="document.getElementById('moveEmpty').closest('.box').scrollIntoView({behavior:'smooth'})"><small>أصناف خلصت</small><strong id="moveEmptyCount"></strong><small class="sub">المتاح منها صفر</small></button>
+      <button type="button" class="stat" onclick="document.getElementById('moveLow').closest('.box').scrollIntoView({behavior:'smooth'})"><small>كميتها قليلة</small><strong id="moveLowCount"></strong><small class="sub">وصلت للحد الأدنى أو أقل</small></button>
+      <button type="button" class="stat" onclick="document.getElementById('moveBest').closest('.box').scrollIntoView({behavior:'smooth'})"><small>بعت منها كثيرًا وكسبت</small><strong id="moveBestCount"></strong><small class="sub">مرتبة بالربح</small></button>
+      <button type="button" class="stat" onclick="document.getElementById('moveTop').closest('.box').scrollIntoView({behavior:'smooth'})"><small>الأعلى مبيعات</small><strong id="moveTopCount"></strong><small class="sub">مرتبة بقيمة البيع</small></button>
+    </div>
+    <div class="box"><h2 style="margin-bottom:2px">أصناف خلصت</h2><p class="hint" style="margin:0 0 12px">هذه الأصناف غير متاحة للبيع الآن. الأكثر مبيعًا يظهر أولًا.</p><div id="moveEmpty"></div></div>
+    <div class="box"><h2 style="margin-bottom:2px">كميتها قليلة</h2><p class="hint" style="margin:0 0 12px">الحد الأدنى لكل صنف يُعدّل من صفحة المخزون، وهو 5 إذا لم تحدده.</p><div id="moveLow"></div></div>
+    <div class="box"><h2 style="margin-bottom:2px">بعت منها كثيرًا وكسبت</h2><p class="hint" style="margin:0 0 12px">كميتها المباعة أعلى من متوسط باقي الأصناف وربحها موجب، والأعلى ربحًا أولًا.</p><div id="moveBest"></div></div>
+    <div class="box"><h2 style="margin-bottom:2px">الأعلى مبيعات</h2><p class="hint" style="margin:0 0 12px">مرتبة بقيمة المبيعات بعد المرتجعات والخصومات.</p><div id="moveTop"></div></div>
+  </section>
+
   <section id="reports" class="page">
     <div class="box">
       <div class="box-head"><h2>التقرير المحاسبي والمخزني</h2><div class="actions"><button class="btn btn-dark btn-sm" onclick="printSection('reportPrintArea')">طباعة التقرير</button><button class="btn btn-success btn-sm" onclick="exportReportExcel()">تصدير Excel</button></div></div>
@@ -2358,7 +2376,7 @@ function renderReports(){
   const customers=db.contacts.filter(c=>c.type==='customer');
   document.getElementById('reportCredit').innerHTML=customers.length?`<table><thead><tr><th>العميل</th><th>الرصيد المستحق</th><th>الحالة</th></tr></thead><tbody>${customers.map(c=>{const b=customerBalance(c.id);return `<tr><td>${escapeHtml(c.name)}</td><td>${money(b)}</td><td>${b>0?'مستحق':'مسدد'}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">لا يوجد عملاء</div>';
 }
-function renderAll(){refreshItemIdentityPreview();updateReturnConditionVisibility();renderSelects();renderContacts();renderItems();renderInvoices();renderReturns();renderInvoiceDraft();renderCredit();renderVouchers();renderStatement();renderDashboard();renderReports();renderPurchases();renderExpenses();renderCash();renderLabels();renderPapers();document.getElementById('brandName').textContent=`${companyName()} ${companyLine()}`}
+function renderAll(){refreshItemIdentityPreview();updateReturnConditionVisibility();renderSelects();renderContacts();renderItems();renderInvoices();renderReturns();renderInvoiceDraft();renderCredit();renderVouchers();renderStatement();renderDashboard();renderReports();renderMovement();renderPurchases();renderExpenses();renderCash();renderLabels();renderPapers();document.getElementById('brandName').textContent=`${companyName()} ${companyLine()}`}
 /* ===== لوحة التحكم: التنبيهات والمقارنات وإدارة البرنامج والأقسام ===== */
 // الزيادة خضراء إذا كانت في صالح المحل، والمصروفات عكسها
 function dashDelta(id,now,before,goodUp=true){
@@ -2377,8 +2395,8 @@ function quietDebtors(debtors){
 function dashAlerts(debtors){
   const alerts=[],empty=db.items.filter(item=>Number(item.qty||0)<=0).length,low=db.items.filter(isLowStock).length-empty,quiet=quietDebtors(debtors);
   if(serverAuthLost)alerts.push(['bad','انتهى تسجيل الدخول على السيرفر','سجّل الدخول','openSyncModal()']);
-  if(empty)alerts.push(['bad',`أصناف نفدت من المخزن: ${empty}`,'عرض المخزون',"goPage('inventory')"]);
-  if(low>0)alerts.push(['warn',`أصناف قاربت على النفاد: ${low}`,'عرض المخزون',"goPage('inventory')"]);
+  if(empty)alerts.push(['bad',`أصناف نفدت من المخزن: ${empty}`,'عرض الأصناف',"goPage('movement')"]);
+  if(low>0)alerts.push(['warn',`أصناف قاربت على النفاد: ${low}`,'عرض الأصناف',"goPage('movement')"]);
   if(quiet.length)alerts.push(['warn',`عملاء عليهم مديونية بدون أي حركة منذ 30 يومًا: ${quiet.length}، بإجمالي ${money(quiet.reduce((n,c)=>n+c.balance,0))}`,'عرض المديونية',"goPage('credit')"]);
   if(db.cashStart){
     const last=db.cashDays.map(day=>day.dateKey).sort().at(-1)||db.cashStart.dateKey,days=daysSince(last);
@@ -2394,7 +2412,7 @@ function dashTopItems(invoices){
 }
 function dashSections(){
   const count=(list,word)=>`${list.length.toLocaleString('en-US')} ${word}`,drawer=cashNow();
-  const notes={invoices:count(db.invoices,'فاتورة'),purchases:count(db.purchases,'فاتورة'),credit:'المديونية والتحصيل',vouchers:count(db.vouchers,'سند'),expenses:count(db.expenses,'مصروف'),cash:drawer===null?'لم تبدأ بعد':money(drawer),statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),reports:'المبيعات والأرباح'};
+  const notes={invoices:count(db.invoices,'فاتورة'),purchases:count(db.purchases,'فاتورة'),credit:'المديونية والتحصيل',vouchers:count(db.vouchers,'سند'),expenses:count(db.expenses,'مصروف'),cash:drawer===null?'لم تبدأ بعد':money(drawer),statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),movement:'الناقص والأكثر ربحًا',barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),reports:'المبيعات والأرباح'};
   document.getElementById('dashSections').innerHTML=[...document.querySelectorAll('.nav-btn')].filter(button=>button.dataset.page!=='dashboard').map(button=>`<button type="button" onclick="goPage('${button.dataset.page}')"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[button.dataset.page]||''}</svg><span><strong>${button.textContent.trim()}</strong><small>${notes[button.dataset.page]||''}</small></span></button>`).join('');
 }
 function dashSystem(){
@@ -2588,6 +2606,7 @@ const NAV_ICONS={
   cash:'<path d="M4 10h16v10H4zM7 10V4h10v6M10 7h4M9 15h6"/>',
   statement:'<path d="M5 3h10l4 4v14H5zM9 11h6M9 15h6"/>',
   inventory:'<path d="M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10"/>',
+  movement:'<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
   barcode:'<path d="M4 5v14M8 5v14M11 5v14M15 5v14M17.500 5v14M20.500 5v14"/>',
   contacts:'<path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.5 2.5-6 6-6s6 2.5 6 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c2 .8 3 2.800 3 5.500"/>',
   reports:'<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>'
@@ -2779,6 +2798,55 @@ function saveNewItem(){
 function renderLowStock(){
   const low=db.items.filter(isLowStock).sort((a,b)=>a.qty-b.qty);
   document.getElementById('lowStock').innerHTML=low.length?`<table><thead><tr><th>الصنف</th><th>المتاح</th><th></th></tr></thead><tbody>${low.slice(0,8).map(item=>`<tr><td>${escapeHtml(item.name)}${partNumberHtml(productNumber(item))}</td><td><span class="badge ${item.qty<=0?'balance':'credit'}">${item.qty}</span></td><td><button class="btn btn-dark btn-sm" onclick="buyItem(${item.id})">شراء</button></td></tr>`).join('')}</tbody></table>${low.length>8?`<div class="hint" style="padding-top:10px">و${low.length-8} أصناف أخرى في صفحة التقارير</div>`:''}`:'<div class="empty">كل الأصناف متوفرة بكميات كافية</div>';
+}
+/* ===== حركة الأصناف: الناقص والأكثر ربحًا والأعلى مبيعات ===== */
+// لكل صنف: الكمية والمبيعات والربح بعد المرتجعات ونصيبه من خصم الفاتورة، ومجموعها يساوي ربح الفواتير
+function itemMovement(invoices){
+  const rows=new Map();
+  invoices.forEach(invoice=>{
+    const sign=invoice.type==='return'?-1:1,costSign=sign>0?1:returnRestocks(invoice)?-1:0,gross=invoice.discount?invoiceGross(invoice):0;
+    invoiceLines(invoice).forEach(line=>{
+      const known=db.items.find(item=>item.id===Number(line.itemId)),item=known&&lineIsItem(line,known.id)?known:null,key=item?`i${item.id}`:`n${normalizeSearch(line.itemName)}`;
+      if(!rows.has(key))rows.set(key,{item,name:item?item.name:line.itemName,number:item?productNumber(item):line.itemNumber||'',qty:0,sales:0,profit:0});
+      const row=rows.get(key),total=Number(line.total||0),qty=Number(line.qty||0),cut=gross?sign*Number(invoice.discount)*Math.abs(total)/gross:0;
+      const cost=Number.isFinite(Number(line.unitCost))?Number(line.unitCost):Number(known?.cost||0);
+      row.qty+=sign*qty;row.sales+=total-cut;row.profit+=total-cut-costSign*cost*qty;
+    });
+  });
+  return [...rows.values()].map(row=>({...row,sales:round2(row.sales),profit:round2(row.profit)}));
+}
+let moveOpen={};
+function toggleMove(id){moveOpen[id]=!moveOpen[id];renderMovement()}
+function renderMovement(){
+  const days=Number(document.getElementById('movePeriod').value),start=new Date();start.setDate(start.getDate()-days+1);
+  const from=days?localDateKey(start):'',today=localDateKey(),rows=itemMovement(db.invoices.filter(invoice=>{const key=entryDateKey(invoice);return !days||(key>=from&&key<=today)}));
+  const sold=new Map(rows.filter(row=>row.item).map(row=>[row.item.id,row.qty])),soldQty=item=>sold.get(item.id)||0;
+  // الأكثر طلبًا أولًا حتى يبدأ الشراء بالأهم
+  const byNeed=(a,b)=>soldQty(b)-soldQty(a)||a.qty-b.qty;
+  const empty=db.items.filter(item=>Number(item.qty||0)<=0).sort(byNeed),low=db.items.filter(item=>isLowStock(item)&&Number(item.qty||0)>0).sort(byNeed);
+  const active=rows.filter(row=>row.qty>0),average=active.length?active.reduce((n,row)=>n+row.qty,0)/active.length:0;
+  const best=active.filter(row=>row.qty>=average&&row.profit>0).sort((a,b)=>b.profit-a.profit),top=active.filter(row=>row.sales>0).sort((a,b)=>b.sales-a.sales);
+  const name=(title,number,model)=>`<td><strong>${escapeHtml(title)}</strong><small class="date">${model?`${escapeHtml(model)}، `:''}رقم <bdi dir="ltr">${escapeHtml(number||'-')}</bdi></small></td>`;
+  const count=value=>value.toLocaleString('en-US',{maximumFractionDigits:2});
+  const stockRow=(item,tone)=>`<tr>${name(item.name,productNumber(item),item.model)}<td><span class="badge ${tone}">${count(Number(item.qty||0))}</span></td><td>${count(minQty(item))}</td><td>${count(soldQty(item))}</td><td><button class="btn btn-dark btn-sm" onclick="buyItem(${item.id})">شراء</button></td></tr>`;
+  const saleRow=row=>`<tr>${name(row.name,row.number,row.item?.model)}<td>${count(row.qty)}</td><td class="num">${money(row.sales)}</td><td class="num">${row.profit<0?`<strong class="short">${money(row.profit)}</strong>`:money(row.profit)}</td><td>${row.sales>0?`${Math.round(row.profit/row.sales*100)}%`:'-'}</td></tr>`;
+  const stockHead=['الصنف','المتاح','الحد الأدنى','المباع في الفترة',''],saleHead=['الصنف','الكمية المباعة','المبيعات','الربح','نسبة الربح'];
+  const show=(id,list,head,row,none)=>{
+    document.getElementById(`${id}Count`).textContent=count(list.length);
+    const all=moveOpen[id]||list.length<=10;
+    document.getElementById(id).innerHTML=list.length?`<div class="table-wrap"><table><thead><tr>${head.map(text=>`<th>${text}</th>`).join('')}</tr></thead><tbody>${(all?list:list.slice(0,10)).map(row).join('')}</tbody></table></div>${list.length>10?`<button type="button" class="btn btn-dark btn-sm" style="margin-top:12px" onclick="toggleMove('${id}')">${all?'عرض أول 10 فقط':`عرض الكل (${count(list.length)})`}</button>`:''}`:`<div class="empty">${none}</div>`;
+  };
+  show('moveEmpty',empty,stockHead,item=>stockRow(item,'balance'),'لا توجد أصناف نفدت');
+  show('moveLow',low,stockHead,item=>stockRow(item,'credit'),'لا توجد أصناف كميتها قليلة');
+  show('moveBest',best,saleHead,saleRow,'لا توجد مبيعات مربحة في الفترة');
+  show('moveTop',top,saleHead,saleRow,'لا توجد مبيعات في الفترة');
+}
+function movementPeriod(){const list=document.getElementById('movePeriod');return list.options[list.selectedIndex].text}
+function printMovement(){
+  const opened=moveOpen;moveOpen={moveEmpty:true,moveLow:true,moveBest:true,moveTop:true};renderMovement();
+  const html=['moveEmpty','moveLow','moveBest','moveTop'].map(id=>`<h2>${document.getElementById(id).closest('.box').querySelector('h2').textContent}</h2>${document.getElementById(id).innerHTML}`).join('');
+  moveOpen=opened;renderMovement();
+  printSheet('حركة الأصناف',`الفترة: ${movementPeriod()}`,html);
 }
 /* ===== تصميم الفاتورة واللوجو ===== */
 const COMPANY_NAME='الدولية',COMPANY_LINE='لقطع غيار السيارات';
