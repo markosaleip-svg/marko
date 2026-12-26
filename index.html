@@ -429,6 +429,20 @@
         <div class="modal-actions" style="justify-content:flex-start;margin-top:0"><button type="button" class="btn btn-dark" onclick="openExcelModal()">استيراد بيانات من Excel</button><button type="button" class="btn btn-dark" id="adminBackupButton" onclick="openAdminBackups()">الرجوع لنسخة يوم سابق</button><button type="button" class="btn btn-danger" id="adminUnlinkButton" onclick="unlinkSync()">تسجيل خروج هذا الجهاز</button></div>
       </div>
     </div>
+    <div class="box admin-only">
+      <h2>نسخ Excel اليومية</h2>
+      <p id="copyState" style="margin:0 0 12px"></p>
+      <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="copyDaily" style="width:auto" onchange="setDeviceCopy(this.checked)">تنزيل نسخة على هذا الجهاز كل يوم</label>
+      <div class="modal-actions" style="justify-content:flex-start"><button type="button" class="btn btn-dark" onclick="exportExcelData()">تنزيل نسخة الآن</button></div>
+      <details id="copyForm" style="margin-top:16px"><summary style="cursor:pointer"><span id="copyFormTitle"></span></summary>
+        <p style="margin:10px 0;color:var(--muted)">النسخ لا تفتح بدونها، ولا توجد طريقة لاسترجاعها لو نُسيت. احفظها في مكان آمن. النسخ القديمة تبقى بكلمتها القديمة.</p>
+        <form onsubmit="saveCopyPassword(event)">
+          <div class="grid"><div class="field"><label for="copyNew">كلمة سر النسخ</label><input id="copyNew" type="password" dir="ltr" autocomplete="off"></div><div class="field"><label for="copyRepeat">اكتبها مرة أخرى</label><input id="copyRepeat" type="password" dir="ltr" autocomplete="off"></div></div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:12px"><input type="checkbox" style="width:auto" onchange="['copyNew','copyRepeat'].forEach(id=>adminField(id).type=this.checked?'text':'password')">إظهار ما أكتبه</label>
+          <div class="modal-actions" style="justify-content:flex-start"><button type="submit" class="btn btn-success">حفظ كلمة سر النسخ</button></div>
+        </form>
+      </details>
+    </div>
     <div class="box" id="adminSetup">
       <details id="adminChange"><summary><span id="adminChangeTitle"></span></summary>
         <p id="adminSetupHint" style="margin:10px 0;color:var(--muted)"></p>
@@ -531,6 +545,7 @@
   </div>
 </div>
 
+<dialog id="secretDialog" aria-labelledby="secretLabel"><form method="dialog"><div class="field"><label id="secretLabel" for="secretText">الملف مقفول. اكتب كلمة سر النسخ</label><input id="secretText" type="password" dir="ltr" autocomplete="off"></div><div class="modal-actions"><button class="btn btn-primary" value="yes">فتح الملف</button><button class="btn btn-dark" value="no">إلغاء</button></div></form></dialog>
 <dialog id="askDialog" aria-labelledby="askText"><p id="askText"></p><form method="dialog" class="modal-actions"><button class="btn btn-dark" value="no" autofocus>إلغاء</button><button class="btn" id="askOk" value="yes"></button></form></dialog>
 <dialog id="searchDialog" aria-label="بحث سريع"><input id="searchInput" type="search" autocomplete="off" aria-label="بحث" placeholder="اكتب اسم صنف، رقم قطعة، باركود، عميل، أو رقم فاتورة"><div id="searchResults"></div></dialog>
 
@@ -758,7 +773,7 @@ function purchasesSheet(purchases){
 }
 /* النسخة الكاملة تُقسم على أكثر من خلية لأن خلية Excel لا تتسع لأكثر من 32767 حرفًا */
 function databaseSheet(){
-  const json=JSON.stringify({...db,lock:undefined}).replace(/[\ud800-\udfff]/g,char=>'\\u'+char.charCodeAt(0).toString(16));
+  const json=JSON.stringify({...db,lock:undefined,fileKey:undefined}).replace(/[\ud800-\udfff]/g,char=>'\\u'+char.charCodeAt(0).toString(16));
   return {name:'بيانات النظام',hidden:true,rows:[['المفتاح','القيمة'],...(json.match(/[\s\S]{1,30000}/g)||[]).map((part,index)=>[index?`database-${index+1}`:'database',part])]};
 }
 function databaseFromXml(documentXml){
@@ -771,6 +786,10 @@ function databaseFromXml(documentXml){
 }
 function exportExcelData(){
   ensureExcelBackupData();
+  if(db.fileKey){
+    downloadLockedCopy().then(()=>notify('تم تصدير النسخة الكاملة، وتفتح بكلمة سر النسخ.')).catch(()=>notify('تعذر تصدير النسخة على هذا المتصفح'));
+    return closeExcelModal();
+  }
   downloadExcel([
     invoicesSheet(db.invoices),
     purchasesSheet(db.purchases),
@@ -1009,7 +1028,12 @@ function normalizeImportedInvoices(rows){
 }
 /* قراءة ملف xlsx، مثل نسخة Google Drive اليومية: يُحوَّل لنفس صيغة ملف التصدير ثم يُستورد بنفس الطريقة */
 async function readXlsx(file){
-  const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer),utf8=new TextDecoder();
+  let bytes=new Uint8Array(await file.arrayBuffer());
+  if(XLSX_LOCK.isLocked(bytes)){
+    const password=await askSecret();if(!password)throw new Error('cancel');
+    bytes=XLSX_LOCK.open(bytes,password);
+  }
+  const view=new DataView(bytes.buffer),utf8=new TextDecoder();
   let end=bytes.length-22;while(end>=0&&view.getUint32(end,true)!==0x06054b50)end--;
   if(end<0)throw new Error('zip');
   const entries=new Map();let at=view.getUint32(end+16,true);
@@ -1050,7 +1074,7 @@ async function importExcelData(){
   if(!file)return notify('اختر ملف Excel أو CSV أولًا');
   let text;
   try{text=/\.xlsx$/i.test(file.name)?await readXlsx(file):await file.text()}
-  catch(error){return notify('تعذرت قراءة ملف Excel. تأكد أن الملف كامل وجرّب مرة أخرى.')}
+  catch(error){if(error.message==='cancel')return;return notify(error.message==='password'?'كلمة سر الملف غير صحيحة':'تعذرت قراءة ملف Excel. تأكد أن الملف كامل وجرّب مرة أخرى.')}
   let imported=null;
   let importedItems=null;
   let importedContacts=[];
@@ -1141,7 +1165,7 @@ async function importExcelData(){
   }
   if(mode==='full'&&imported){
     if(!await ask('سيتم استبدال جميع بيانات النظام بالنسخة الكاملة الموجودة في الملف. هل تريد المتابعة؟'))return;
-    imported.company=imported.company||db.company;imported.lock=db.lock;db=completeDb(imported);save();closeExcelModal();input.value='';
+    imported.company=imported.company||db.company;imported.lock=db.lock;imported.fileKey=db.fileKey;db=completeDb(imported);save();closeExcelModal();input.value='';
     notify('تم استيراد النسخة الكاملة بنجاح.');
     return;
   }
@@ -1721,7 +1745,7 @@ async function restoreBackup(day){
   try{
     const data=completeDb(JSON.parse(await serverCall(getSync(),'GET',`backups/${day}`)));
     if(!await ask(`نسخة ${docDate({dateKey:day})}: ${dataCounts(data)}\nالبيانات الحالية: ${dataCounts(db)}\n\nسترجع البيانات لهذه النسخة على كل الأجهزة، ويضيع ما سُجّل بعدها. تنزل نسخة Excel من الحالية أولًا. متابعة؟`))return;
-    exportExcelData();data.lock=db.lock;db=data;save();notify('تم استرجاع النسخة');
+    exportExcelData();data.lock=db.lock;data.fileKey=db.fileKey;db=data;save();notify('تم استرجاع النسخة');
   }catch(error){notify(syncErrorText(error))}
 }
 let serverAuthLost=false;
@@ -3445,7 +3469,7 @@ function adminBlocked(){
 }
 function unlockAdmin(){adminReady=true;adminTouch=Date.now();localStorage.removeItem(ADMIN_TRIES);clearAdminForms();renderAdmin()}
 function lockAdmin(){if(!adminReady)return;adminReady=false;clearAdminForms();renderAdmin()}
-function clearAdminForms(){['adminPassword','adminNew','adminRepeat','adminServerPassword'].forEach(id=>adminField(id).value='');adminField('adminForgot').open=false;adminField('adminChange').open=false;typedSinceSave=false}
+function clearAdminForms(){['adminPassword','adminNew','adminRepeat','adminServerPassword','copyNew','copyRepeat'].forEach(id=>adminField(id).value='');adminField('copyForm').open=false;adminField('adminForgot').open=false;adminField('adminChange').open=false;typedSinceSave=false}
 let adminWorking=false;
 async function adminRun(button,work){
   if(adminWorking)return;
@@ -3517,7 +3541,7 @@ function renderAdmin(){
   adminField('adminChangeTitle').textContent=first?'حدد كلمة سر للضبط':'تغيير كلمة سر الضبط';
   adminField('adminSetupHint').textContent=first?'لن يقدر أحد على الحذف أو استبدال البيانات بدونها. احفظها في مكان آمن.':'اكتب كلمة السر الجديدة مرتين.';
   show('adminBackupButton',isServer());show('adminUnlinkButton',Boolean(getSync()));
-  renderAdminList();
+  renderAdminList();renderCopyBox();
 }
 function openAdminBackups(){openSyncModal();const box=adminField('serverBackups').parentElement;if(box.open)showBackups();else box.open=true}
 async function deleteCollection(id){
@@ -3530,6 +3554,259 @@ adminField('adminKind').innerHTML=Object.entries(ADMIN_LISTS).map(([key,[label]]
 ['pointerdown','keydown'].forEach(name=>document.addEventListener(name,()=>{adminTouch=Date.now()},true));
 function checkAdminIdle(){if(adminReady&&Date.now()-adminTouch>ADMIN_IDLE){lockAdmin();notify('تم قفل الضبط لعدم الاستخدام')}}
 setInterval(checkAdminIdle,15000);
+
+/* قفل ملف Excel بكلمة سر، بنفس طريقة Excel نفسه (AES-256 و SHA-512).
+   كلمة السر لا تُحفظ. يُحفظ مفتاح ناتج منها، وبه تُقفل النسخ دون كتابتها كل يوم */
+const XLSX_LOCK=(()=>{
+  const primes=[];for(let n=2;primes.length<80;n++)if(primes.every(p=>n%p))primes.push(n);
+  const root=(value,power)=>{const k=BigInt(power);let low=0n,high=1n<<80n;while(low<high){const mid=(low+high+1n)/2n;if(mid**k<=value)low=mid;else high=mid-1n}return low};
+  const words=list=>Int32Array.from(list.flatMap(big=>[Number(big>>32n&0xffffffffn),Number(big&0xffffffffn)]).map(word=>word|0));
+  const K=words(primes.map(p=>root(BigInt(p)<<192n,3))),START=words(primes.slice(0,8).map(p=>root(BigInt(p)<<128n,2)));
+  const join=(...parts)=>{const out=new Uint8Array(parts.reduce((size,part)=>size+part.length,0));let at=0;parts.forEach(part=>{out.set(part,at);at+=part.length});return out};
+  const W=new Int32Array(160);
+  function sha512(data){
+    const size=Math.ceil((data.length+17)/128)*128,text=new Uint8Array(size),view=new DataView(text.buffer),H=Int32Array.from(START),v=new Int32Array(16);
+    text.set(data);text[data.length]=128;view.setUint32(size-8,Math.floor(data.length/536870912));view.setUint32(size-4,data.length*8>>>0);
+    for(let from=0;from<size;from+=128){
+      for(let i=0;i<32;i++)W[i]=view.getInt32(from+i*4);
+      for(let i=32;i<160;i+=2){
+        let h=W[i-30],l=W[i-29];
+        const ah=(h>>>1|l<<31)^(h>>>8|l<<24)^h>>>7,al=(l>>>1|h<<31)^(l>>>8|h<<24)^(l>>>7|h<<25);
+        h=W[i-4];l=W[i-3];
+        const bh=(h>>>19|l<<13)^(l>>>29|h<<3)^h>>>6,bl=(l>>>19|h<<13)^(h>>>29|l<<3)^(l>>>6|h<<26);
+        const low=(al>>>0)+(bl>>>0)+(W[i-13]>>>0)+(W[i-31]>>>0);
+        W[i+1]=low;W[i]=ah+bh+W[i-14]+W[i-32]+Math.floor(low/4294967296);
+      }
+      v.set(H);
+      for(let i=0;i<160;i+=2){
+        const eh=v[8],el=v[9],ah=v[0],al=v[1];
+        const s1h=(eh>>>14|el<<18)^(eh>>>18|el<<14)^(el>>>9|eh<<23),s1l=(el>>>14|eh<<18)^(el>>>18|eh<<14)^(eh>>>9|el<<23);
+        const low1=(v[15]>>>0)+(s1l>>>0)+((el&v[11]^~el&v[13])>>>0)+(K[i+1]>>>0)+(W[i+1]>>>0);
+        const t1h=v[14]+s1h+(eh&v[10]^~eh&v[12])+K[i]+W[i]+Math.floor(low1/4294967296)|0,t1l=low1|0;
+        const s0h=(ah>>>28|al<<4)^(al>>>2|ah<<30)^(al>>>7|ah<<25),s0l=(al>>>28|ah<<4)^(ah>>>2|al<<30)^(ah>>>7|al<<25);
+        const low2=(s0l>>>0)+((al&v[3]^al&v[5]^v[3]&v[5])>>>0),t2h=s0h+(ah&v[2]^ah&v[4]^v[2]&v[4])+Math.floor(low2/4294967296)|0;
+        v.copyWithin(2,0,14);
+        const low3=(v[9]>>>0)+(t1l>>>0);v[9]=low3;v[8]=v[8]+t1h+Math.floor(low3/4294967296);
+        const low4=(t1l>>>0)+((low2|0)>>>0);v[1]=low4;v[0]=t1h+t2h+Math.floor(low4/4294967296);
+      }
+      for(let i=0;i<16;i+=2){const low=(H[i+1]>>>0)+(v[i+1]>>>0);H[i+1]=low;H[i]=H[i]+v[i]+Math.floor(low/4294967296)}
+    }
+    const out=new Uint8Array(64),end=new DataView(out.buffer);H.forEach((word,i)=>end.setInt32(i*4,word));return out;
+  }
+  const hmac=(key,data)=>{const block=new Uint8Array(128);block.set(key.length>128?sha512(key):key);return sha512(join(block.map(x=>x^92),sha512(join(block.map(x=>x^54),data))))};
+  const S=new Uint8Array(256),IS=new Uint8Array(256),TE=new Int32Array(256),TD=new Int32Array(256),times=(a,b)=>{let out=0;for(;b;b>>=1){if(b&1)out^=a;a=a<<1^(a&128?283:0)}return out},ror=(x,n)=>x>>>n|x<<32-n;
+  for(let x=0;x<256;x++){let inverse=0;if(x)for(inverse=1;times(x,inverse)!==1;)inverse++;let s=99;for(let i=0;i<5;i++)s^=(inverse<<i|inverse>>8-i)&255;S[x]=s;IS[s]=x}
+  for(let x=0;x<256;x++){const s=S[x],r=IS[x];TE[x]=times(s,2)<<24|s<<16|s<<8|times(s,3);TD[x]=times(r,14)<<24|times(r,9)<<16|times(r,13)<<8|times(r,11)}
+  const sub=w=>S[w>>>24]<<24|S[w>>>16&255]<<16|S[w>>>8&255]<<8|S[w&255];
+  function aes(key,iv,data,decrypt){
+    const view=new DataView(key.buffer,key.byteOffset,32),k=new Int32Array(60),table=decrypt?TD:TE,box=decrypt?IS:S,b=decrypt?3:1,d=decrypt?1:3;
+    for(let i=0;i<8;i++)k[i]=view.getInt32(i*4);
+    for(let i=8,r=1;i<60;i++){let t=k[i-1];if(i%8===0){t=sub(t<<8|t>>>24)^r<<24;r=times(r,2)}else if(i%8===4)t=sub(t);k[i]=k[i-8]^t}
+    if(decrypt){const old=Int32Array.from(k);for(let i=0;i<60;i++){const w=old[56-(i&~3)+(i&3)];k[i]=i<4||i>55?w:TD[S[w>>>24]]^ror(TD[S[w>>>16&255]],8)^ror(TD[S[w>>>8&255]],16)^ror(TD[S[w&255]],24)}}
+    const size=Math.ceil(data.length/16)*16,input=new Uint8Array(size),out=new Uint8Array(size),from=new DataView(input.buffer),to=new DataView(out.buffer),chain=new Int32Array(4),first=new DataView(iv.buffer,iv.byteOffset,16);
+    input.set(data);for(let i=0;i<4;i++)chain[i]=first.getInt32(i*4);
+    let s=new Int32Array(4),n=new Int32Array(4);
+    for(let at=0;at<size;at+=16){
+      for(let i=0;i<4;i++)s[i]=from.getInt32(at+i*4)^(decrypt?0:chain[i])^k[i];
+      for(let r=4;r<56;r+=4){for(let i=0;i<4;i++)n[i]=table[s[i]>>>24]^ror(table[s[i+b&3]>>>16&255],8)^ror(table[s[i+2&3]>>>8&255],16)^ror(table[s[i+d&3]&255],24)^k[r+i];[s,n]=[n,s]}
+      for(let i=0;i<4;i++){const word=(box[s[i]>>>24]<<24|box[s[i+b&3]>>>16&255]<<16|box[s[i+2&3]>>>8&255]<<8|box[s[i+d&3]&255])^k[56+i];to.setInt32(at+i*4,decrypt?word^chain[i]:word)}
+      for(let i=0;i<4;i++)chain[i]=(decrypt?from:to).getInt32(at+i*4);
+    }
+    return out;
+  }
+  const int=n=>{const out=new Uint8Array(4);new DataView(out.buffer).setUint32(0,n,true);return out},hex=text=>Uint8Array.from(text.match(/../g),pair=>parseInt(pair,16)),bytes=text=>Uint8Array.from(text,char=>char.charCodeAt(0)),same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+  const ABC='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const to64=data=>{let out='';for(let i=0;i<data.length;i+=3){const n=data[i]<<16|(data[i+1]||0)<<8|(data[i+2]||0);out+=ABC[n>>18]+ABC[n>>12&63]+(i+1<data.length?ABC[n>>6&63]:'=')+(i+2<data.length?ABC[n&63]:'=')}return out};
+  const from64=text=>{const clean=text.replace(/[^A-Za-z0-9+/]/g,''),out=new Uint8Array(Math.floor(clean.length*3/4));let bits=0,have=0,at=0;for(const char of clean){bits=(bits<<6|ABC.indexOf(char))&0xffffff;have+=6;if(have>=8){have-=8;out[at++]=bits>>have&255}}return out};
+  const USE={input:hex('fea7d2763b4b9e79'),hash:hex('d7aa0f6d3061344e'),key:hex('146e0be7abacd0d6'),mac:hex('5fb2ad010cb9e1f6'),sum:hex('a0677f02b22c8433')};
+  function spin(password,salt,count){
+    const text=new Uint8Array(password.length*2);for(let i=0;i<password.length;i++){text[i*2]=password.charCodeAt(i)&255;text[i*2+1]=password.charCodeAt(i)>>8}
+    let hash=sha512(join(salt,text));for(let i=0;i<count;i++)hash=sha512(join(int(i),hash));
+    return use=>sha512(join(hash,use)).slice(0,32);
+  }
+  const ivOf=(salt,use)=>sha512(join(salt,use)).slice(0,16);
+  function pieces(key,salt,data,decrypt){const out=new Uint8Array(Math.ceil(data.length/16)*16);for(let i=0;i*4096<data.length;i++)out.set(aes(key,ivOf(salt,int(i)),data.subarray(i*4096,i*4096+4096),decrypt),i*4096);return out}
+  /* الغلاف الذي يضع Excel فيه الملفات المقفولة */
+  function pack(info,body){
+    const shift=body.length>6000000?12:9,size=1<<shift,per=size/4,count=length=>Math.ceil(length/size),mini=Math.ceil(info.length/64),END=0xfffffffe,FREE=0xffffffff;
+    const a=count(body.length),b=count(mini*64),used=a+b+2;let fat=1;while(fat*per<used+fat)fat++;
+    const out=new Uint8Array(size*(1+used+fat)),view=new DataView(out.buffer),u32=(at,n)=>view.setUint32(at,n,true),u16=(at,n)=>view.setUint16(at,n,true),sector=n=>size*(n+1);
+    out.set(hex('d0cf11e0a1b11ae1'));u16(24,62);u16(26,shift===12?4:3);u16(28,0xfffe);u16(30,shift);u16(32,6);
+    u32(40,shift===12?1:0);u32(44,fat);u32(48,used-1);u32(56,4096);u32(60,a+b);u32(64,1);u32(68,END);
+    for(let i=0;i<109;i++)u32(76+i*4,i<fat?used+i:FREE);
+    out.set(body,sector(0));out.set(info,sector(a));
+    for(let i=0;i<per;i++)u32(sector(a+b)+i*4,i<mini-1?i+1:i===mini-1?END:FREE);
+    const entry=(at,name,type,color,right,child,start,length)=>{const p=sector(used-1)+at*128;[...name].forEach((char,i)=>u16(p+i*2,char.charCodeAt(0)));u16(p+64,name?name.length*2+2:0);out[p+66]=type;out[p+67]=color;u32(p+68,FREE);u32(p+72,right);u32(p+76,child);u32(p+116,start);u32(p+120,length)};
+    entry(0,'Root Entry',5,1,FREE,1,a,mini*64);entry(1,'EncryptionInfo',2,1,2,FREE,0,info.length);entry(2,'EncryptedPackage',2,0,FREE,FREE,0,body.length);
+    for(let i=3;i<size/128;i++)entry(i,'',0,0,FREE,FREE,0,0);
+    const chain=(n,next)=>u32(sector(used)+n*4,next);
+    for(let i=0;i<fat*per;i++)chain(i,i<a-1||i>=a&&i<a+b-1?i+1:i<used?END:i<used+fat?0xfffffffd:FREE);
+    return out;
+  }
+  function unpack(data){
+    const view=new DataView(data.buffer,data.byteOffset,data.length),u32=at=>view.getUint32(at,true),size=1<<view.getUint16(30,true),list=[],fat=[],LAST=0xfffffffa;
+    const sector=n=>{const at=size*(n+1);if(at>=data.length)throw new Error('file');return data.subarray(at,at+size)},ints=part=>{const v=new DataView(part.buffer,part.byteOffset,part.length);return Array.from({length:part.length>>2},(x,i)=>v.getUint32(i*4,true))};
+    for(let i=0;i<109;i++)list.push(u32(76+i*4));
+    for(let n=u32(68),guard=0;n<LAST&&guard<9999;guard++){const more=ints(sector(n));n=more.pop();list.push(...more)}
+    list.filter(n=>n<LAST).forEach(n=>ints(sector(n)).forEach(x=>fat.push(x)));
+    const follow=(start,table,read)=>{const parts=[];for(let n=start;n<LAST;n=table[n]){if(parts.length>table.length)throw new Error('file');parts.push(read(n))}return join(...parts)};
+    const folder=follow(u32(48),fat,sector),dir=new DataView(folder.buffer),entries={};
+    for(let p=0;p+128<=folder.length;p+=128){let name='';for(let i=0;i<dir.getUint16(p+64,true)/2-1;i++)name+=String.fromCharCode(dir.getUint16(p+i*2,true));if(folder[p+66])entries[name]={start:dir.getUint32(p+116,true),length:dir.getUint32(p+120,true)}}
+    const small=follow(entries['Root Entry'].start,fat,sector),smallFat=ints(follow(u32(60),fat,sector));
+    return name=>{const entry=entries[name];if(!entry)throw new Error('file');return (entry.length<4096?follow(entry.start,smallFat,n=>small.subarray(n*64,n*64+64)):follow(entry.start,fat,sector)).slice(0,entry.length)};
+  }
+  const COUNT=100000,PARTS='saltSize="16" blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512"';
+  return {
+    sha512,hmac,aes,
+    // المفتاح المحفوظ: random عشوائي بطول 64
+    make(password,random){
+      const salt=random.slice(0,16),input=random.slice(16,32),secret=random.slice(32,64),key=spin(password,salt,COUNT);
+      return JSON.stringify({salt:to64(salt),input:to64(aes(key(USE.input),salt,input)),hash:to64(aes(key(USE.hash),salt,sha512(input))),key:to64(aes(key(USE.key),salt,secret)),secret:to64(secret)});
+    },
+    // random عشوائي بطول 80 لكل ملف
+    lock(zip,saved,random){
+      const about=JSON.parse(saved),secret=from64(about.secret),salt=random.slice(0,16),macKey=random.slice(16,80);
+      const body=join(int(zip.length),int(0),pieces(secret,salt,zip));
+      const info=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><keyData ${PARTS} saltValue="${to64(salt)}"/><dataIntegrity encryptedHmacKey="${to64(aes(secret,ivOf(salt,USE.mac),macKey))}" encryptedHmacValue="${to64(aes(secret,ivOf(salt,USE.sum),hmac(macKey,body)))}"/><keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="${COUNT}" ${PARTS} saltValue="${about.salt}" encryptedVerifierHashInput="${about.input}" encryptedVerifierHashValue="${about.hash}" encryptedKeyValue="${about.key}"/></keyEncryptor></keyEncryptors></encryption>`;
+      return pack(join(hex('0400040040000000'),bytes(info)),body);
+    },
+    isLocked:data=>data.length>512&&same(data.subarray(0,8),hex('d0cf11e0a1b11ae1')),
+    open(data,password){
+      const read=unpack(data),info=String.fromCharCode(...read('EncryptionInfo').subarray(8)),body=read('EncryptedPackage');
+      const tag=name=>{const text=info.match(new RegExp(`<(?:\\w+:)?${name}\\b[^>]*>`))?.[0]||'';return key=>text.match(new RegExp(`\\b${key}="([^"]*)"`))?.[1]||''},data1=tag('keyData'),lock1=tag('encryptedKey'),check=tag('dataIntegrity');
+      if([data1,lock1].some(part=>part('hashAlgorithm')!=='SHA512'||part('keyBits')!=='256'||part('cipherAlgorithm')!=='AES'))throw new Error('kind');
+      const salt=from64(lock1('saltValue')),key=spin(password,salt,Math.min(10000000,Number(lock1('spinCount')))),part=(name,use)=>aes(key(use),salt,from64(lock1(name)),true);
+      if(!same(sha512(part('encryptedVerifierHashInput',USE.input).slice(0,16)),part('encryptedVerifierHashValue',USE.hash).slice(0,64)))throw new Error('password');
+      const secret=part('encryptedKeyValue',USE.key).slice(0,32),fileSalt=from64(data1('saltValue')),open1=(name,use)=>aes(secret,ivOf(fileSalt,use),from64(check(name)),true).slice(0,64);
+      if(!same(hmac(open1('encryptedHmacKey',USE.mac),body),open1('encryptedHmacValue',USE.sum)))throw new Error('file');
+      return pieces(secret,fileSalt,body.subarray(8),true).slice(0,new DataView(body.buffer,body.byteOffset).getUint32(0,true));
+    }
+  };
+})();
+const COPY_FILE=(()=>{
+function backupSheets(db,when){
+  const round=value=>Math.round((Number(value)+Number.EPSILON)*100)/100,cash=value=>({money:Number(value||0)}),total=cells=>({cells,style:'total'}),blank=count=>Array(count).fill(''),GAP={cells:[]};
+  const sum=(list,read)=>round(list.reduce((all,entry)=>all+Number(read(entry)||0),0)),party=id=>(db.contacts.find(c=>c.id===id)||{}).name||'غير محدد';
+  const digits=text=>String(text||'').replace(/[\u200e\u200f]/g,'').replace(/[٠-٩]/g,digit=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+  const date=entry=>entry.dateKey?entry.dateKey.split('-').reverse().join('/'):digits(entry.date).replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,(all,d,m,y)=>d.padStart(2,'0')+'/'+m.padStart(2,'0')+'/'+y);
+  const itemOf=id=>db.items.find(item=>item.id===id),number=item=>item.itemNumber||'ITM-'+String(item.id).padStart(4,'0'),part=line=>line.itemNumber||number(itemOf(line.itemId)||{id:line.itemId});
+  const lines=bill=>Array.isArray(bill.items)?bill.items:[{itemId:bill.itemId,itemName:bill.itemName,qty:bill.qty,price:bill.price,total:bill.total}];
+  const paid=bill=>bill.type!=='sale'?0:bill.payment==='cash'?Number(bill.total||0):Number(bill.paid||0),debt=bill=>bill.type==='sale'?round(Number(bill.total||0)-paid(bill)):Number(bill.total||0);
+  const left=bill=>round(bill.total-bill.paid),channel=entry=>entry.channel==='bank'?'تحويل أو محفظة':'كاش',vouchers=(id,plus)=>db.vouchers.filter(v=>v.contactId===id).reduce((all,v)=>all+(v.type===plus?1:-1)*Number(v.amount||0),0);
+  const balance=c=>c.type==='supplier'?round(db.purchases.filter(p=>p.supplierId===c.id).reduce((all,p)=>all+left(p),0)-vouchers(c.id,'payment')):round(db.invoices.filter(i=>i.customerId===c.id).reduce((all,i)=>all+debt(i),0)-db.collections.filter(x=>x.customerId===c.id).reduce((all,x)=>all+x.amount,0)+vouchers(c.id,'payment'));
+  const table=(name,head,rows,widths)=>({name,widths,rows:[{cells:head,style:'head'},...rows]});
+  const sales=[],bought=[],quoted=[];
+  db.invoices.forEach(bill=>{
+    const sale=bill.type==='sale',sign=sale?1:-1,kind=sale?'بيع':'مرتجع'+(bill.returnSourceInvoiceId?' من فاتورة '+bill.returnSourceInvoiceId:'');
+    lines(bill).forEach(line=>{const item=itemOf(line.itemId)||{};sales.push([bill.id,date(bill),party(bill.customerId),kind,bill.payment==='cash'?'نقدي':'آجل',line.itemName||'',part(line),line.itemCode||item.code||'',line.itemModel||item.model||'',Number(line.qty||0),cash(line.price),cash(line.total),'',''])});
+    if(bill.discount)sales.push(['خصم فاتورة '+bill.id,...blank(10),cash(-sign*bill.discount),'','']);
+    sales.push(total(['إجمالي فاتورة '+bill.id,...blank(8),lines(bill).reduce((all,line)=>all+Number(line.qty||0),0),'',cash(bill.total),...(sale?[cash(paid(bill)),cash(debt(bill))]:['',''])]),GAP);
+  });
+  db.purchases.forEach(bill=>{
+    lines(bill).forEach(line=>bought.push([bill.id,bill.supplierRef||'',date(bill),party(bill.supplierId),line.itemName,part(line),line.itemModel||'',Number(line.qty||0),cash(line.price),cash(line.total),'','']));
+    bought.push(total(['إجمالي فاتورة '+bill.id,...blank(6),lines(bill).reduce((all,line)=>all+Number(line.qty||0),0),'',cash(bill.total),cash(bill.paid),cash(left(bill))]),GAP);
+  });
+  db.quotes.forEach(bill=>{
+    const number='PRO-'+String(bill.id).padStart(3,'0');
+    lines(bill).forEach(line=>quoted.push([number,date(bill),party(bill.customerId),line.itemName,part(line),Number(line.qty||0),cash(line.price),cash(line.total),'']));
+    quoted.push(total(['إجمالي '+number,...blank(6),cash(bill.total),bill.postedInvoiceId?'رُحّلت لفاتورة '+bill.postedInvoiceId:'لم تُرحّل']),GAP);
+  });
+  const owed=type=>sum(db.contacts.filter(c=>c.type===type),c=>Math.max(0,balance(c)));
+  const json=JSON.stringify(db).replace(/[\ud800-\udfff]/g,char=>'\\u'+char.charCodeAt(0).toString(16));
+  return [
+    table('ملخص',['البيان','القيمة'],[['وقت النسخة',when],['عدد الأصناف',db.items.length],['عدد العملاء والموردين',db.contacts.length],['عدد فواتير البيع والمرتجعات',db.invoices.length],['عدد فواتير الشراء',db.purchases.length],['صافي المبيعات',cash(sum(db.invoices,i=>i.total))],['مستحق لنا على العملاء',cash(owed('customer'))],['مستحق علينا للموردين',cash(owed('supplier'))],['قيمة المخزون بالتكلفة',cash(sum(db.items,i=>i.qty*i.cost))]],[210,150]),
+    table('الفواتير',['رقم الفاتورة','التاريخ','العميل','نوع الحركة','طريقة الدفع','اسم الصنف','رقم الصنف','الباركود','موديل السيارة','الكمية','سعر القطعة','إجمالي الصنف','المدفوع عند البيع','المتبقي'],sales,[115,80,140,130,80,170,100,90,140,60,85,95,110,85]),
+    table('المشتريات',['رقم الفاتورة','رقم فاتورة المورد','التاريخ','المورد','اسم الصنف','رقم الصنف','موديل السيارة','الكمية','سعر الشراء','إجمالي الصنف','المدفوع عند الشراء','المتبقي'],bought,[115,115,80,140,170,100,140,60,85,95,120,85]),
+    table('الأصناف',['رقم الصنف','اسم الصنف','موديل السيارة','الباركود','الكمية','سعر التكلفة','سعر البيع','باركود المصنع','الرقم الثاني'],db.items.map(i=>[number(i),i.name,i.model||'',i.code||'',Number(i.qty||0),cash(i.cost),cash(i.price),(i.altCodes||[]).join('، '),i.number2||'']),[100,180,150,90,70,90,90,140,100]),
+    table('العملاء والموردين',['الرقم','الاسم','النوع','الهاتف','العنوان','الرصيد'],db.contacts.map(c=>[c.id,c.name,c.type==='customer'?'عميل':'مورد',c.phone||'',c.address||'',cash(balance(c))]),[60,170,70,110,200,100]),
+    table('السندات',['الرقم','التاريخ','الطرف','النوع','المبلغ','الوسيلة','البيان'],db.vouchers.map(v=>[v.id,date(v),party(v.contactId),v.type==='receipt'?'قبض':'صرف',cash(v.amount),channel(v),v.note||'']),[60,80,170,60,95,110,200]),
+    table('التحصيلات',['الرقم','التاريخ','العميل','المبلغ','الوسيلة'],db.collections.map(c=>[c.id,date(c),party(c.customerId),cash(c.amount),channel(c)]),[60,80,170,95,110]),
+    table('المصروفات',['الرقم','التاريخ','البند','المبلغ','الوسيلة','البيان'],[...db.expenses.map(x=>[x.id,date(x),x.category,cash(x.amount),channel(x),x.note||'']),total(['الإجمالي','','',cash(sum(db.expenses,x=>x.amount)),'',''])],[70,80,150,95,110,220]),
+    table('جرد الخزنة',['اليوم','المفروض','المعدود','الفرق','ملاحظة'],db.cashDays.map(d=>[date(d),cash(d.expected),cash(d.amount),cash(d.difference),d.note||'']),[80,95,95,95,220]),
+    table('إيداع وسحب الخزنة',['الرقم','التاريخ','الحركة','المبلغ','البيان'],db.cashMoves.map(m=>[m.id,date(m),m.type==='in'?'إيداع':'سحب',cash(m.amount),m.note||'']),[60,80,80,95,220]),
+    table('الفواتير المبدئية',['الرقم','التاريخ','العميل','اسم الصنف','رقم الصنف','الكمية','السعر','الإجمالي','الحالة'],quoted,[120,80,170,170,100,60,85,95,140]),
+    table('فواتير الورق',['التاريخ','العميل','الرقم','المبلغ','ملاحظات','عدد الصور'],db.papers.map(p=>[date(p),party(p.customerId)==='غير محدد'?p.name||'غير محدد':party(p.customerId),p.number||'',cash(p.total),p.note||'',(p.photos||[]).length]),[80,170,90,95,220,80]),
+    {name:'بيانات النظام',hidden:true,rows:[['المفتاح','القيمة'],...(json.match(/[\s\S]{1,30000}/g)||[]).map((text,index)=>[index?'database-'+(index+1):'database',text])]}
+  ];
+}
+function xlsxFiles(sheets){
+  const HEAD='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',MAIN='http://schemas.openxmlformats.org/spreadsheetml/2006/main',REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships',PACK='http://schemas.openxmlformats.org/package/2006';
+  const e=value=>String(value??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),STYLE={body:1,head:3,total:4};
+  const column=index=>{let name='';for(index++;index>0;index=Math.floor((index-1)/26))name=String.fromCharCode(65+(index-1)%26)+name;return name};
+  const sheetXml=sheet=>HEAD+`<worksheet xmlns="${MAIN}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"${sheet===sheets[0]?' tabSelected="1"':''}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/>${sheet.widths?`<cols>${sheet.widths.map((width,index)=>`<col min="${index+1}" max="${index+1}" width="${Math.round(width/5.5)}" customWidth="1"/>`).join('')}</cols>`:''}<sheetData>${sheet.rows.map((row,index)=>{
+    const {cells,style}=Array.isArray(row)?{cells:row,style:'body'}:row,at=index+1;
+    return `<row r="${at}">${cells.map((cell,place)=>{
+      const money=cell!==null&&typeof cell==='object',value=money?cell.money:cell,where=`r="${column(place)}${at}" s="${(STYLE[style]||1)+(money?1:0)}"`;
+      return typeof value==='number'&&Number.isFinite(value)?`<c ${where}><v>${value}</v></c>`:value===''||value===null||value===undefined?`<c ${where}/>`:`<c ${where} t="inlineStr"><is><t xml:space="preserve">${e(value)}</t></is></c>`;
+    }).join('')}</row>`;
+  }).join('')}</sheetData></worksheet>`;
+  const font=(extra='')=>`<font>${extra}<sz val="11"/>COLOR<name val="Arial"/></font>`,line=['left','right','top','bottom'].map(side=>`<${side} style="thin"><color rgb="FFD5DBE5"/></${side}>`).join('')+'<diagonal/>',xf=(fontId,fill,format)=>`<xf numFmtId="${format}" fontId="${fontId}" fillId="${fill}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>`;
+  const styles=HEAD+`<styleSheet xmlns="${MAIN}"><fonts count="3">${font().replace('COLOR','')}${font('<b/>').replace('COLOR','<color rgb="FFFFFFFF"/>')}${font('<b/>').replace('COLOR','<color rgb="FF1B2F55"/>')}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1B2F55"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE1E8F3"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${line}</border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xf(0,0,0)}${xf(0,0,4)}${xf(1,2,0)}${xf(2,3,0)}${xf(2,3,4)}</cellXfs></styleSheet>`;
+  return [
+    {name:'[Content_Types].xml',text:HEAD+`<Types xmlns="${PACK}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((sheet,index)=>`<Override PartName="/xl/worksheets/sheet${index+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`},
+    {name:'_rels/.rels',text:HEAD+`<Relationships xmlns="${PACK}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {name:'xl/workbook.xml',text:HEAD+`<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${sheets.map((sheet,index)=>`<sheet name="${e(sheet.name)}" sheetId="${index+1}"${sheet.hidden?' state="hidden"':''} r:id="rId${index+1}"/>`).join('')}</sheets></workbook>`},
+    {name:'xl/_rels/workbook.xml.rels',text:HEAD+`<Relationships xmlns="${PACK}/relationships">${sheets.map((sheet,index)=>`<Relationship Id="rId${index+1}" Type="${REL}/worksheet" Target="worksheets/sheet${index+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`},
+    {name:'xl/styles.xml',text:styles},
+    ...sheets.map((sheet,index)=>({name:`xl/worksheets/sheet${index+1}.xml`,text:sheetXml(sheet)}))
+  ];
+}
+return {backupSheets,xlsxFiles};
+})();
+/* ===== نسخ Excel المقفولة: ملف مثل نسخة Google Drive، لا يفتح إلا بكلمة السر ===== */
+const DEVICE_COPY='accounting_device_copy',DEVICE_COPY_OFF='accounting_device_copy_off';
+const randomBytes=size=>crypto.getRandomValues(new Uint8Array(size));
+async function zipFiles(files){
+  const table=Array.from({length:256},(x,n)=>{for(let i=0;i<8;i++)n=n&1?n>>>1^0xedb88320:n>>>1;return n>>>0}),parts=[],index=[];let at=0;
+  const head=(size,values)=>{const out=new Uint8Array(size),view=new DataView(out.buffer);values.forEach(([place,value,wide])=>wide?view.setUint32(place,value,true):view.setUint16(place,value,true));return out};
+  for(const file of files){
+    const name=new TextEncoder().encode(file.name),raw=new TextEncoder().encode(file.text),data=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    let crc=0xffffffff;for(const byte of raw)crc=table[(crc^byte)&255]^crc>>>8;crc=(crc^0xffffffff)>>>0;
+    const about=shift=>[[4+shift,20],[6+shift,2048],[8+shift,8],[12+shift,33],[14+shift,crc,1],[18+shift,data.length,1],[22+shift,raw.length,1],[26+shift,name.length]];
+    index.push(head(46,[[0,0x02014b50,1],[4,20],...about(2),[42,at,1]]),name);
+    parts.push(head(30,[[0,0x04034b50,1],...about(0)]),name,data);at+=30+name.length+data.length;
+  }
+  const size=index.reduce((sum,part)=>sum+part.length,0);
+  return new Uint8Array(await new Blob([...parts,...index,head(22,[[0,0x06054b50,1],[8,files.length],[10,files.length],[12,size,1],[16,at,1]])]).arrayBuffer());
+}
+// تُقرأ البيانات فورًا قبل أي انتظار، لأن من يطلب النسخة قد يستبدل البيانات بعدها مباشرة
+async function downloadLockedCopy(){
+  const key=db.fileKey,when=new Date().toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',',''),files=COPY_FILE.xlsxFiles(COPY_FILE.backupSheets({...db,lock:undefined,fileKey:undefined},when));
+  const data=XLSX_LOCK.lock(await zipFiles(files),key,randomBytes(80));
+  const url=URL.createObjectURL(new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),link=document.createElement('a');
+  link.href=url;link.download=`الدولية-${localDateKey()}.xlsx`;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+let copyWorking=false;
+async function deviceCopy(){
+  const day=localDateKey();
+  if(copyWorking||!db.fileKey||document.hidden||localStorage.getItem(DEVICE_COPY_OFF)||localStorage.getItem(DEVICE_COPY)===day||!hasOwnData())return;
+  copyWorking=true;
+  try{await downloadLockedCopy();localStorage.setItem(DEVICE_COPY,day);localStorage.setItem(LAST_EXPORT,day);renderBackupNotice();notify('نزلت نسخة اليوم على هذا الجهاز')}
+  catch(error){notify('تعذر حفظ نسخة اليوم على هذا الجهاز')}
+  finally{copyWorking=false}
+}
+function setDeviceCopy(on){if(on)localStorage.removeItem(DEVICE_COPY_OFF);else localStorage.setItem(DEVICE_COPY_OFF,'1');if(on)deviceCopy()}
+function saveCopyPassword(event){
+  event.preventDefault();
+  if(adminBlocked())return;
+  const password=adminField('copyNew').value;
+  if(password.length<8)return notify('كلمة سر النسخ 8 حروف أو أرقام على الأقل');
+  if(password!==adminField('copyRepeat').value)return notify('كلمتا السر غير متطابقتين');
+  if(!globalThis.crypto?.getRandomValues)return notify('هذا المتصفح لا يدعم كلمة السر. افتح البرنامج من الموقع.');
+  db.fileKey=XLSX_LOCK.make(password,randomBytes(64));clearAdminForms();save();notify('تم حفظ كلمة سر النسخ');
+  localStorage.removeItem(DEVICE_COPY);deviceCopy();
+}
+function renderCopyBox(){
+  adminField('copyState').textContent=db.fileKey?'النسخ مقفولة بكلمة سر، على هذا الجهاز وعلى Google Drive.':'النسخ غير مقفولة. حدد كلمة سر لتبدأ النسخة اليومية على هذا الجهاز.';
+  adminField('copyFormTitle').textContent=db.fileKey?'تغيير كلمة سر النسخ':'تحديد كلمة سر النسخ';
+  adminField('copyForm').classList.toggle('first',!db.fileKey);if(!db.fileKey)adminField('copyForm').open=true;
+  adminField('copyDaily').checked=!localStorage.getItem(DEVICE_COPY_OFF);adminField('copyDaily').disabled=!db.fileKey;
+}
+function askSecret(){
+  const box=adminField('secretDialog'),field=adminField('secretText');field.value='';
+  return new Promise(resolve=>{box.returnValue='';box.addEventListener('close',()=>{const value=box.returnValue==='yes'?field.value:'';field.value='';resolve(value)},{once:true});box.showModal();field.focus()});
+}
+setTimeout(deviceCopy,20000);setInterval(deviceCopy,300000);
 
 /* ===== إيصال التحصيل والسندات ===== */
 function receiptRecord(kind,id){return (kind==='collection'?db.collections:db.vouchers).find(record=>record.id===id)}
