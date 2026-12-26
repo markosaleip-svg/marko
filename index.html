@@ -1009,6 +1009,11 @@ function findImportColumn(header,names){
   for(const name of names){const index=header.findIndex(cell=>normalizeImportHeader(cell).includes(normalizeImportHeader(name)));if(index>=0)return index}
   return -1;
 }
+// الاسم وحده لا يكفي: أصناف كثيرة لها نفس الاسم بأرقام مختلفة
+function importedItemMatch(code,number,name){
+  const same=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase(),named=item=>same(item.name,name);
+  return code&&db.items.find(item=>item.code===code)||(number?db.items.find(item=>same(productNumber(item),number))||db.items.find(item=>item.number2&&same(item.number2,number))||db.items.find(item=>named(item)&&/^ITM-\d+$/.test(productNumber(item))):db.items.find(named));
+}
 function importNumber(value){
   const normalized=String(value??'').replace(/[٠-٩]/g,digit=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/٫/g,'.').replace(/,/g,'').replace(/[^\d.-]/g,'');
   const parsed=Number(normalized);
@@ -1231,7 +1236,7 @@ async function importExcelData(){
     if(!await ask(`سيتم ${replace?'استبدال':'إضافة أو تحديث'} ${importedItems.length} صنفًا في المخزون. هل تريد المتابعة؟`))return;
     if(replace)db.items=importedItems.map(({given,...item},index)=>{const id=index+1;return {...item,id,itemNumber:item.itemNumber||`ITM-${String(id).padStart(4,'0')}`,code:item.code||barcodeForItemId(id)}});
     else importedItems.forEach(({given,...incoming})=>{
-    const current=db.items.find(item=>(incoming.code&&item.code===incoming.code)||(incoming.itemNumber&&productNumber(item)===incoming.itemNumber)||item.name.toLocaleLowerCase()===incoming.name.toLocaleLowerCase());
+    const current=importedItemMatch(incoming.code,incoming.itemNumber,incoming.name);
     if(current)Object.assign(current,{itemNumber:incoming.itemNumber||productNumber(current),model:incoming.model||current.model||'',code:incoming.code||current.code,number2:incoming.number2||current.number2||'',altCodes:[...new Set([...(current.altCodes||[]),...incoming.altCodes.filter(code=>!codeOwner(code,current))])],...(given.qty?{qty:incoming.qty}:{}),...(given.cost?{cost:incoming.cost}:{}),...(given.price?{price:incoming.price}:{})});
     else{const id=nextItemId();db.items.push({...incoming,id,itemNumber:incoming.itemNumber||`ITM-${String(id).padStart(4,'0')}`,code:incoming.code||barcodeForItemId(id)})}
     });
@@ -1263,7 +1268,7 @@ async function importExcelData(){
       let customer=db.contacts.find(contact=>contact.type==='customer'&&contact.name.trim().toLocaleLowerCase()===customerName.toLocaleLowerCase());
       if(!customer){customer={id:nextId(db.contacts),name:customerName,type:'customer',phone:'',address:''};db.contacts.push(customer)}
       const lines=incoming.lines.map(line=>{
-        let item=db.items.find(entry=>(line.itemCode&&entry.code===line.itemCode)||(line.itemNumber&&productNumber(entry)===line.itemNumber)||entry.name.trim().toLocaleLowerCase()===line.itemName.trim().toLocaleLowerCase());
+        let item=importedItemMatch(line.itemCode,line.itemNumber,line.itemName);
         if(!item){const id=nextItemId();item={id,itemNumber:line.itemNumber||`ITM-${String(id).padStart(4,'0')}`,name:line.itemName,model:line.itemModel||'',code:line.itemCode||barcodeForItemId(id),qty:0,cost:0,price:line.price};db.items.push(item)}
         else if(line.itemModel&&!item.model)item.model=line.itemModel;
         return {...line,itemId:item.id,itemModel:line.itemModel||item.model||'',unitCost:Number(item.cost||0)};
