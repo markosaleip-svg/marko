@@ -254,7 +254,7 @@
       <div class="box-head"><h2 id="orderFormTitle">طلبية جديدة</h2><button type="button" class="btn btn-dark" id="orderCancel" onclick="cancelOrder()" hidden>إلغاء</button><button type="button" class="btn btn-success" onclick="saveOrder()">حفظ الطلبية <kbd>Ctrl S</kbd></button></div>
       <div class="grid"><div class="field"><label for="orderCustomer">الطلبية لمن</label><select id="orderCustomer"></select></div><div class="field"><label for="orderNote">ملاحظات (اختياري)</label><input id="orderNote" type="text" autocomplete="off"></div></div>
       <div class="grid" style="margin-top:14px">
-        <div class="field"><label for="orderName">اسم الصنف</label><input id="orderName" type="text" list="orderItems" autocomplete="off" placeholder="اكتب الاسم أو اختر من المخزن"><datalist id="orderItems"></datalist></div>
+        <div class="field"><label for="orderName">اسم الصنف</label><div class="search-row"><input id="orderName" type="text" list="orderItems" autocomplete="off" placeholder="اكتب أو اختر" style="min-width:0"><button type="button" class="btn btn-dark" onclick="openCamera(cameraToOrder,ORDER_WORDS)">الكاميرا</button></div><datalist id="orderItems"></datalist></div>
         <div class="field"><label for="orderNumber">رقم القطعة (اختياري)</label><input id="orderNumber" type="text" autocomplete="off"></div>
         <div class="field"><label for="orderModel">موديل السيارة (اختياري)</label><input id="orderModel" type="text" autocomplete="off"></div>
         <div class="field"><label for="orderQty">الكمية</label><input id="orderQty" type="number" inputmode="decimal" min="1" value="1"></div>
@@ -265,7 +265,7 @@
     <div class="box">
       <div class="box-head"><h2>المطلوب شراؤه</h2></div>
       <p class="hint" style="margin:0 0 12px">حدد ما اشتريته فعلًا واكتب كميته، ثم اضغط «تم شراء المحدد» لينتقل إلى «بالطريق».</p>
-      <div class="contact-filters"><input id="buySearch" type="search" aria-label="بحث في المطلوب شراؤه" placeholder="ابحث بالصنف أو الرقم أو العميل..." oninput="renderToBuy()"><select id="buyWho" aria-label="صاحب الطلبية" onchange="renderToBuy()"><option value="">كل الطلبيات</option><option value="customers">طلبيات العملاء</option><option value="own">طلبياتي</option></select></div>
+      <div class="contact-filters"><button type="button" class="btn btn-dark" onclick="openCamera(cameraToBuy,BUY_WORDS)">الكاميرا</button><input id="buySearch" type="search" aria-label="بحث في المطلوب شراؤه" placeholder="ابحث بالصنف أو الرقم أو العميل..." oninput="renderToBuy()"><select id="buyWho" aria-label="صاحب الطلبية" onchange="renderToBuy()"><option value="">كل الطلبيات</option><option value="customers">طلبيات العملاء</option><option value="own">طلبياتي</option></select></div>
       <div id="buyList"></div>
       <div class="pick-bar"><input id="buyNote" type="text" autocomplete="off" aria-label="المورد أو رقم الشحنة" placeholder="المورد أو رقم الشحنة (اختياري)"><button type="button" class="btn btn-success" id="orderBuyButton" onclick="markBought()">تم شراء المحدد</button></div>
     </div>
@@ -3644,7 +3644,7 @@ async function deleteOrder(id){
 function renderToBuy(rows=orderRows()){
   const query=normalizeSearch(orderField('buySearch').value),who=orderField('buyWho').value,open=rows.filter(row=>row.left>0);
   keepPicks('order',open);
-  const list=open.filter(({order,line})=>(!who||(who==='own')===!order.customerId)&&normalizeSearch(`${line.itemName} ${line.itemNumber} ${line.itemModel} ${orderWho(order)} ${orderNumber(order)}`).includes(query)).sort((a,b)=>a.line.itemName.localeCompare(b.line.itemName,'ar')||a.order.id-b.order.id);
+  const list=open.filter(({order,line})=>(!who||(who==='own')===!order.customerId)&&normalizeSearch(`${line.itemName} ${line.itemNumber} ${plainCode(line.itemNumber)} ${line.itemModel} ${orderWho(order)} ${orderNumber(order)}`).includes(query)).sort((a,b)=>a.line.itemName.localeCompare(b.line.itemName,'ar')||a.order.id-b.order.id);
   orderField('buyList').innerHTML=list.length?list.map(({order,line,key,left})=>pickRowHtml('order',key,line,`${partText(line)}<br>${escapeHtml(orderWho(order))}، ${docDate(order)}${order.note?`، ${escapeHtml(order.note)}`:''}`,left)).join(''):`<div class="empty">${open.length?'لا توجد نتائج مطابقة':db.orders.length?'كل الأصناف المطلوبة تم شراؤها':'سجّل طلبية لتظهر أصنافها هنا'}</div>`;
   labelPicks();
 }
@@ -5446,6 +5446,23 @@ function searchQuoteItem(text){quoteField('quoteItemSearch').value=text;renderQu
 function itemToQuote(item){quoteField('quoteItemSearch').value='';renderQuoteItemOptions();quoteField('quoteItem').value=String(item.id);onQuoteItemChange();quoteField('quoteQty').focus();quoteField('quoteQty').select()}
 function cameraToQuote(code){const item=findByCode(code);if(item)itemToQuote(item);else searchQuoteItem(code)}
 const QUOTE_WORDS={number:cameraToQuote,text:searchQuoteItem,found:itemToQuote};
+// الطلبيات: الصنف المسجل تُكتب بياناته كلها، وغير المسجل يُكتب رقمه ثم اسمه من نفس القراءة
+function itemToOrder(item){
+  orderField('orderName').value=item.name;orderField('orderNumber').value=productNumber(item);orderField('orderModel').value=item.model||'';
+  orderField('orderQty').focus();orderField('orderQty').select();notify(`تم اختيار «${item.name}»`);
+}
+function numberToOrder(code){
+  const item=findByCode(code);if(item)return itemToOrder(item);
+  orderField('orderNumber').value=code;notify(`تم كتابة رقم القطعة ${code}`);
+}
+function cameraToOrder(code){numberToOrder(code);if(!findByCode(code))orderField('orderName').focus()}
+const ORDER_WORDS={keepOpen:true,number:numberToOrder,text(line){orderField('orderName').value=line;notify('تم كتابة اسم الصنف')},found:itemToOrder};
+function searchToBuy(text){
+  orderField('buyWho').value='';orderField('buySearch').value=text;renderToBuy();orderField('buySearch').scrollIntoView({block:'center'});
+  if(!orderField('buyList').querySelector('.pick-row'))notify(`لا يوجد في المطلوب شراؤه: ${text}`);
+}
+function cameraToBuy(code){const item=findByCode(code);searchToBuy(item?plainCode(productNumber(item)):code)}
+const BUY_WORDS={number:cameraToBuy,text:searchToBuy,found:item=>searchToBuy(plainCode(productNumber(item)))};
 function cameraToSearch(code){showScan(findByCode(code),code)}
 function cameraToItem(code){
   const item=findByCode(code),field=id=>document.getElementById(id);
