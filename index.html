@@ -694,7 +694,9 @@
       <div class="field admin-only"><label>نوع البيانات المطلوب استيرادها</label><select id="excelImportMode" onchange="showAccountsTools()"><option value="full">استعادة نسخة النظام كاملة</option><option value="accounts">حسابات العملاء والدفعات</option><option value="customers">العملاء والموردون</option><option value="invoices">الفواتير القديمة</option><option value="inventory">أصناف المخزون</option></select></div>
       <button class="btn btn-primary admin-only" onclick="importExcelData()">استيراد الملف المختار</button>
     </div>
-    <div id="accountsTools" class="admin-only" style="margin-top:12px" hidden><p style="margin:0 0 10px">نزّل النموذج، واكتب فيه الأرصدة السابقة والدفعات، ثم اختره هنا. ستراجع رصيد كل عميل قبل الحفظ. الخزنة لا تتغير.</p><div class="modal-actions" style="justify-content:flex-start;margin-top:0"><button type="button" class="btn btn-dark" onclick="accountsTemplate()">تنزيل النموذج</button><button type="button" class="btn btn-danger" id="accountsUndo" onclick="undoAccounts()">إلغاء آخر استيراد حسابات</button></div></div>
+    <div class="admin-only" style="margin-top:14px"><strong>نماذج فارغة للاستيراد</strong><p class="hint" style="margin:4px 0 10px">نزّل النموذج واملأه، ثم اختره من «اختيار ملف». نوع البيانات يتحدد وحده.</p><div class="modal-actions" style="justify-content:flex-start;margin-top:0;flex-wrap:wrap"><button type="button" class="btn btn-dark btn-sm" onclick="downloadTemplate('accounts')">حسابات العملاء والدفعات</button><button type="button" class="btn btn-dark btn-sm" onclick="downloadTemplate('customers')">العملاء والموردون</button><button type="button" class="btn btn-dark btn-sm" onclick="downloadTemplate('invoices')">الفواتير القديمة</button><button type="button" class="btn btn-dark btn-sm" onclick="downloadTemplate('inventory')">أصناف المخزون</button></div></div>
+    <div id="importProblems" class="admin-only" style="margin-top:12px" aria-live="polite"></div>
+    <div id="accountsTools" class="admin-only" style="margin-top:12px" hidden><p style="margin:0 0 10px">ستراجع رصيد كل عميل قبل الحفظ. الخزنة لا تتغير.</p><div class="modal-actions" style="justify-content:flex-start;margin-top:0"><button type="button" class="btn btn-danger" id="accountsUndo" onclick="undoAccounts()">إلغاء آخر استيراد حسابات</button></div></div>
     <p class="hint admin-closed" style="margin:12px 0 0">استيراد البيانات من صفحة «الضبط».</p><div class="field admin-only" style="margin-top:12px"><label><input id="inventoryOnlyImport" type="checkbox" style="width:auto;margin-left:6px">عند استيراد المخزون: استبدال الأصناف الحالية بدل الإضافة/التحديث</label></div>
     <div class="modal-actions"><button class="btn btn-dark" onclick="closeExcelModal()">إغلاق</button></div>
   </div>
@@ -985,7 +987,7 @@ function normalizeImportedItems(rows){
   rows.slice(1).forEach((row,index)=>{
     const name=String(row[nameIndex]||'').trim();
     if(!name)return;
-    const parseNumber=value=>{const number=Number(String(value??'').replace(/,/g,'').replace(/[^\d.-]/g,''));return Number.isFinite(number)?number:0};
+    const parseNumber=importNumber,given=place=>place>=0&&String(row[place]??'').trim()!=='';
     items.push({
       id:index+1,
       itemNumber:String(itemNumberIndex>=0?row[itemNumberIndex]||'':`ITM-${String(index+1).padStart(4,'0')}`).trim(),
@@ -996,7 +998,8 @@ function normalizeImportedItems(rows){
       number2:String(number2Index>=0?row[number2Index]||'':'').trim(),
       qty:parseNumber(qtyIndex>=0?row[qtyIndex]:0),
       cost:parseNumber(costIndex>=0?row[costIndex]:0),
-      price:parseNumber(priceIndex>=0?row[priceIndex]:0)
+      price:parseNumber(priceIndex>=0?row[priceIndex]:0),
+      given:{qty:given(qtyIndex),cost:given(costIndex),price:given(priceIndex)}
     });
   });
   return items.length?items:null;
@@ -1007,11 +1010,12 @@ function findImportColumn(header,names){
   return -1;
 }
 function importNumber(value){
-  const normalized=String(value??'').replace(/[٠-٩]/g,digit=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/,/g,'').replace(/[^\d.-]/g,'');
+  const normalized=String(value??'').replace(/[٠-٩]/g,digit=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/٫/g,'.').replace(/,/g,'').replace(/[^\d.-]/g,'');
   const parsed=Number(normalized);
   return Number.isFinite(parsed)?parsed:0;
 }
 function importDate(value){
+  const known=accountDate(value);if(known)return known;
   const raw=String(value??'').trim().replace(/[\u200e\u200f]/g,'').replace(/[٠-٩]/g,digit=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
   if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return raw;
   if(/^\d{5}(?:\.\d+)?$/.test(raw)){
@@ -1077,7 +1081,12 @@ function normalizeImportedInvoices(rows){
   let lastGroup=null;
   if(col.customer<0||col.itemName<0||col.qty<0)return [];
   const grouped=new Map();
+  let above=null;
   rows.slice(1).forEach((row,rowIndex)=>{
+    // باقي أصناف الفاتورة قد تُترك بلا رقم ولا تاريخ ولا عميل
+    const has=place=>place>=0&&String(row[place]??'').trim()!=='';
+    if(above&&has(col.itemName)&&!has(col.id)&&!has(col.customer)&&!has(col.date)){row=[...row];[col.id,col.date,col.customer,col.type,col.payment].forEach(place=>{if(place>=0)row[place]=above[place]})}
+    if(has(col.itemName)&&has(col.customer)){above=[...row];if(!has(col.id)&&col.id>=0)above[col.id]=row[col.id]=`صف-${rowIndex+2}`}
     const customerName=String(row[col.customer]||'').trim();
     const itemName=String(row[col.itemName]||'').trim();
     // صفا الخصم والإجمالي يخصان آخر فاتورة قبلهما
@@ -1106,6 +1115,7 @@ function normalizeImportedInvoices(rows){
     };
     if(!grouped.has(key))grouped.set(key,{sourceId,date,dateKey,customerName,type,payment,lines:[]});
     lastGroup=grouped.get(key);lastGroup.lines.push(line);
+    if(has(col.paid)&&type==='sale'&&payment==='credit'&&!lastGroup.paid)lastGroup.paid=importNumber(row[col.paid]);
   });
   return [...grouped.values()].map(group=>({...group,total:round2(group.lines.reduce((sum,line)=>sum+line.total,0)-(group.type==='return'?-1:1)*(group.discount||0))}));
 }
@@ -1155,10 +1165,23 @@ async function importExcelData(){
   const input=document.getElementById('excelImportFile');
   const file=input?.files?.[0];
   if(!file)return notify('اختر ملف Excel أو CSV أولًا');
+  document.getElementById('importProblems').innerHTML='';
   let text;
   try{text=/\.xlsx$/i.test(file.name)?await readXlsx(file):await file.text()}
   catch(error){if(error.message==='cancel')return;return notify(error.message==='password'?'كلمة سر الملف غير صحيحة':'تعذرت قراءة ملف Excel. تأكد أن الملف كامل وجرّب مرة أخرى.')}
-  if(document.getElementById('excelImportMode').value==='accounts'){
+  let templateXml=null;
+  if(text.includes('<Workbook')){
+    templateXml=new DOMParser().parseFromString(text.replace(/^\ufeff/,''),'application/xml');
+    const kind=templateMode(templateXml);if(kind){document.getElementById('excelImportMode').value=kind;showAccountsTools()}
+  }
+  const chosen=document.getElementById('excelImportMode').value,sheetNames={inventory:['الأصناف','Items'],customers:['العملاء والموردين','العملاء','Customers'],invoices:['الفواتير','Invoices']}[chosen];
+  if(sheetNames){
+    const rows=templateXml?sheetNames.map(name=>getXmlWorksheetRows(templateXml,name)).find(Boolean):parseCsvText(text.replace(/^\ufeff/,'')),problems=importProblems(chosen,rows);
+    if(templateXml&&templateMode(templateXml)&&!(rows||[]).slice(1).some(row=>row.some(cell=>String(cell??'').trim())))return notify('النموذج فارغ. املأه واحفظه ثم اختره مرة أخرى.');
+    const box=document.getElementById('importProblems');box.innerHTML=problems.length?`<div class="quote-short"><strong>لم يُستورد شيء. صحّح هذه السطور في الملف واحفظه ثم اختره مرة أخرى:</strong>${problems.slice(0,30).map(text=>`<div>${escapeHtml(text)}</div>`).join('')}${problems.length>30?`<div>و${problems.length-30} غيرها</div>`:''}</div>`:'';
+    if(problems.length){box.scrollIntoView({block:'nearest'});return notify(`في الملف سطور تحتاج تصحيحًا: ${problems.length}`)}
+  }
+  if(chosen==='accounts'){
     if(text.includes('<Workbook')){
       const xml=new DOMParser().parseFromString(text.replace(/^\ufeff/,''),'application/xml');
       const names=[...xml.getElementsByTagName('Worksheet')].map(sheet=>[...sheet.attributes].find(attr=>attr.name.toLowerCase().includes('name'))?.value||'');
@@ -1189,7 +1212,7 @@ async function importExcelData(){
       }
     }
   }
-  if(!imported){
+  if(!imported&&!templateXml){
     const csvRows=parseCsvText(text.replace(/^\ufeff/,''));
     if(!importedItems)importedItems=normalizeImportedItems(csvRows);
     importedContacts=normalizeImportedContacts(csvRows);
@@ -1206,10 +1229,10 @@ async function importExcelData(){
   if(mode==='inventory'&&importedItems){
     const replace=document.getElementById('inventoryOnlyImport')?.checked;
     if(!await ask(`سيتم ${replace?'استبدال':'إضافة أو تحديث'} ${importedItems.length} صنفًا في المخزون. هل تريد المتابعة؟`))return;
-    if(replace)db.items=importedItems.map((item,index)=>{const id=index+1;return {...item,id,itemNumber:item.itemNumber||`ITM-${String(id).padStart(4,'0')}`,code:item.code||barcodeForItemId(id)}});
-    else importedItems.forEach(incoming=>{
+    if(replace)db.items=importedItems.map(({given,...item},index)=>{const id=index+1;return {...item,id,itemNumber:item.itemNumber||`ITM-${String(id).padStart(4,'0')}`,code:item.code||barcodeForItemId(id)}});
+    else importedItems.forEach(({given,...incoming})=>{
     const current=db.items.find(item=>(incoming.code&&item.code===incoming.code)||(incoming.itemNumber&&productNumber(item)===incoming.itemNumber)||item.name.toLocaleLowerCase()===incoming.name.toLocaleLowerCase());
-    if(current)Object.assign(current,{itemNumber:incoming.itemNumber||productNumber(current),model:incoming.model||current.model||'',code:incoming.code||current.code,number2:incoming.number2||current.number2||'',altCodes:[...new Set([...(current.altCodes||[]),...incoming.altCodes.filter(code=>!codeOwner(code,current))])],qty:incoming.qty,cost:incoming.cost,price:incoming.price});
+    if(current)Object.assign(current,{itemNumber:incoming.itemNumber||productNumber(current),model:incoming.model||current.model||'',code:incoming.code||current.code,number2:incoming.number2||current.number2||'',altCodes:[...new Set([...(current.altCodes||[]),...incoming.altCodes.filter(code=>!codeOwner(code,current))])],...(given.qty?{qty:incoming.qty}:{}),...(given.cost?{cost:incoming.cost}:{}),...(given.price?{price:incoming.price}:{})});
     else{const id=nextItemId();db.items.push({...incoming,id,itemNumber:incoming.itemNumber||`ITM-${String(id).padStart(4,'0')}`,code:incoming.code||barcodeForItemId(id)})}
     });
     save();
@@ -5901,7 +5924,7 @@ function accountNumber(value){
 function accountDate(value){
   const text=westDigits(value).trim();if(!text)return '';
   if(/^\d{5}(\.\d+)?$/.test(text))return new Date(Date.UTC(1899,11,30)+Math.floor(Number(text))*86400000).toISOString().slice(0,10);
-  const day=text.split(/[T\s]/)[0];if(/^\d{8}$/.test(day))return parseManualDate(slashDate(day));
+  const day=text.split(/[T\s]/)[0];if(/^\d{7,8}$/.test(day))return parseManualDate(slashDate(day.padStart(8,'0')));
   const short=day.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})$/);
   return parseManualDate(short?`${short[1]}/${short[2]}/20${short[3]}`:day);
 }
@@ -5973,6 +5996,7 @@ function planAccounts({moves,problems}){
 function previewAccounts(read){
   if(read.unclear)return notify('الملف فيه المدفوع والمتبقي فقط. أضف عمود «الرصيد السابق» أو «عليه» ثم جرّب مرة أخرى.');
   if(!read.found)return notify('لم يتم العثور على حسابات في الملف. يلزم صف عناوين فيه «اسم العميل» ومعه «الرصيد السابق» أو «المبلغ المدفوع». نزّل النموذج واكتب فيه.');
+  if(!read.moves.length&&!read.problems.length)return notify('الملف فارغ. اكتب فيه الحسابات واحفظه ثم اختره مرة أخرى.');
   accountsRows=read;const plan=planAccounts(read),e=escapeHtml,box=id=>document.getElementById(id),fresh=plan.list.filter(entry=>!entry.contact).length,pays=plan.list.reduce((n,entry)=>n+entry.pay.length,0);
   const parts=[`عملاء: ${plan.list.length}${fresh?` (جديد: ${fresh})`:''}`,`دفعات: ${pays}، بإجمالي ${money(plan.list.reduce((n,entry)=>n+entry.paid,0))}`,...(plan.repeated?[`موجود من قبل ولن يتكرر: ${plan.repeated}`]:[])];
   box('accountsSummary').textContent=plan.list.length?parts.join('، '):`لا يوجد جديد في الملف.${plan.repeated?` موجود من قبل: ${plan.repeated}`:''}`;
@@ -6009,12 +6033,74 @@ async function undoAccounts(){
   db.contacts=db.contacts.filter(contact=>!mine(contact)||contactHasMoves(contact.id)||db.papers.some(p=>paperCustomer(p)?.id===contact.id));
   save();showAccountsTools();notify('تم إلغاء آخر استيراد حسابات');
 }
-function accountsTemplate(){
-  downloadExcel([
-    excelTable('أرصدة العملاء',['اسم العميل','الهاتف','الرصيد السابق','التاريخ'],[],[190,110,110,95]),
-    excelTable('الدفعات',['اسم العميل','التاريخ','المبلغ المدفوع','وسيلة الدفع','البيان'],[],[190,95,110,110,220]),
-    excelTable('الشرح',['الخانة','ماذا تكتب'],[['الرصيد السابق','ما على العميل قبل الدفعات المكتوبة في هذا الملف. سطر واحد لكل عميل، وبالسالب إذا كان له رصيد عندك.'],['المبلغ المدفوع','سطر لكل دفعة، بتاريخها.'],['التاريخ','يوم/شهر/سنة، مثل 26/12/2026'],['وسيلة الدفع','كاش أو تحويل (اختياري)'],['مثال','أحمد علي، 5000 رصيد سابق، ثم دفعة 1000 في 20/12/2026: يصبح رصيده 4000']],[120,480])
-  ],'نموذج-حسابات-العملاء.xls');
+/* ===== نماذج الاستيراد الفاضية =====
+   ملف xlsx لكل نوع. ورقة «الشرح» تحمل نوع النموذج، فيختاره البرنامج وحده عند الاستيراد.
+   خانات التاريخ والأرقام الطويلة بتنسيق نص حتى لا يغيّرها Excel. كل خانة: [العنوان، العرض، النوع، الشرح]. */
+const TEMPLATE_MARK='نوع النموذج',DATE_HELP='يوم/شهر/سنة، مثل 26/12/2026 أو 26122026.';
+const IMPORT_TEMPLATES={
+  accounts:{title:'حسابات العملاء والدفعات',file:'نموذج-حسابات-العملاء-والدفعات',sheets:[
+    ['أرصدة العملاء',[['اسم العميل',190,'','ضروري. سطر واحد لكل عميل.'],['الهاتف',110,'text','اختياري.'],['الرصيد السابق',110,'','ما على العميل قبل الدفعات المكتوبة في هذا الملف، وغير مسجل في البرنامج. بالسالب إذا كان له رصيد عندك.'],['التاريخ',95,'date',`اختياري. ${DATE_HELP}`]]],
+    ['الدفعات',[['اسم العميل',190,'','ضروري، بنفس الاسم في ورقة الأرصدة. سطر لكل دفعة.'],['التاريخ',95,'date',`ضروري. ${DATE_HELP}`],['المبلغ المدفوع',110,'','ضروري.'],['وسيلة الدفع',110,['كاش','تحويل'],'اختياري.'],['البيان',220,'text','اختياري.']]]]},
+  customers:{title:'العملاء والموردون',file:'نموذج-العملاء-والموردين',sheets:[
+    ['العملاء والموردين',[['الاسم',190,'','ضروري.'],['النوع',80,['عميل','مورد'],'عميل أو مورد. إذا تركته فارغًا يُسجل عميلًا.'],['الهاتف',120,'text','اختياري.'],['العنوان',220,'text','اختياري.']]]]},
+  invoices:{title:'الفواتير القديمة',file:'نموذج-الفواتير-القديمة',sheets:[
+    ['الفواتير',[['رقم الفاتورة',100,'text','ضروري. سطر لكل صنف. باقي أصناف نفس الفاتورة: اترك رقمها وتاريخها وعميلها فارغًا أو كررها.'],['التاريخ',95,'date',`ضروري. ${DATE_HELP}`],['العميل',170,'','ضروري.'],['نوع الحركة',90,['بيع','مرتجع'],'إذا تركته فارغًا يُسجل بيعًا.'],['طريقة الدفع',90,['نقدي','آجل'],'اكتب آجل ليدخل في حساب العميل. إذا تركته فارغًا يُسجل نقديًا.'],['اسم الصنف',180,'','ضروري.'],['رقم الصنف',110,'text','اختياري.'],['موديل السيارة',120,'text','اختياري.'],['الكمية',70,'','ضروري.'],['سعر القطعة',95,'','ضروري.'],['المدفوع عند البيع',120,'','للفاتورة الآجل فقط، في أول سطر منها.']]]]},
+  inventory:{title:'أصناف المخزون',file:'نموذج-أصناف-المخزون',sheets:[
+    ['الأصناف',[['رقم الصنف',110,'text','ضروري.'],['اسم الصنف',190,'','ضروري.'],['موديل السيارة',130,'text','اختياري.'],['الكمية',70,'','الموجود الآن. إذا تركت خانة رقم فارغة لصنف مسجل تبقى كما هي.'],['سعر التكلفة',95,'','سعر الشراء.'],['سعر البيع',95,'','سعر البيع.'],['الرقم الثاني',110,'text','اختياري.'],['باركود المصنع',130,'text','اختياري.'],['الباركود',130,'text','اختياري. إذا تركته فارغًا يعمله البرنامج.']]]]}
+};
+function templateFiles(mode){
+  const {title,sheets}=IMPORT_TEMPLATES[mode],letter=index=>String.fromCharCode(65+index),e=escapeHtml;
+  const help={name:'الشرح',rows:[{cells:[TEMPLATE_MARK,title,'لا تغيّر أسماء الأوراق ولا صف العناوين.'],style:'head'},...sheets.flatMap(([name,columns])=>columns.map(([head,,kind,text])=>[name,head,Array.isArray(kind)?`${text} الاختيارات: ${kind.join(' أو ')}.`:text]))],widths:[130,160,620]};
+  const files=COPY_FILE.xlsxFiles([...sheets.map(([name,columns])=>({name,rows:[{cells:columns.map(([head])=>head),style:'head'}],widths:columns.map(([,width])=>width)})),help]);
+  const styles=files.find(file=>file.name==='xl/styles.xml');
+  styles.text=styles.text.replace('<cellXfs count="6">','<cellXfs count="7">').replace('</cellXfs>','<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs>');
+  sheets.forEach(([,columns],index)=>{
+    const sheet=files.find(file=>file.name===`xl/worksheets/sheet${index+1}.xml`),rules=[];
+    columns.forEach(([,,kind],place)=>{
+      const cells=`${letter(place)}2:${letter(place)}5000`;
+      if(kind==='text'||kind==='date')sheet.text=sheet.text.replace(`<col min="${place+1}" `,`<col style="6" min="${place+1}" `);
+      if(kind==='date')rules.push(`<dataValidation allowBlank="1" showInputMessage="1" promptTitle="التاريخ" prompt="${e(DATE_HELP)}" sqref="${cells}"/>`);
+      if(Array.isArray(kind))rules.push(`<dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="اختيار غير صحيح" error="اختر من القائمة: ${kind.join(' أو ')}" sqref="${cells}"><formula1>"${kind.join(',')}"</formula1></dataValidation>`);
+    });
+    if(rules.length)sheet.text=sheet.text.replace('</sheetData>',`</sheetData><dataValidations count="${rules.length}">${rules.join('')}</dataValidations>`);
+  });
+  return files;
+}
+async function downloadTemplate(mode){
+  try{
+    const url=URL.createObjectURL(new Blob([await zipFiles(templateFiles(mode))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),link=document.createElement('a');
+    link.href=url;link.download=`${IMPORT_TEMPLATES[mode].file}.xlsx`;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    notify('تم تنزيل النموذج. املأه ثم اختره من نفس الشاشة.');
+  }catch{notify('تعذر عمل النموذج. حدّث المتصفح وجرّب مرة أخرى.')}
+}
+// نوع النموذج من ورقة الشرح، أو فارغ لأي ملف آخر
+function templateMode(xml){
+  const first=(getXmlWorksheetRows(xml,'الشرح')||[])[0]||[];
+  return first[0]===TEMPLATE_MARK?Object.keys(IMPORT_TEMPLATES).find(mode=>IMPORT_TEMPLATES[mode].title===first[1])||'':'';
+}
+// سطور ناقصة أو غير مفهومة: يتوقف الاستيراد قبل أي تغيير بدل أن تُهمل أو تُحسب صفرًا
+function importProblems(mode,rows){
+  if(!rows||rows.length<2)return [];
+  const header=rows[0],col=(...names)=>findImportColumn(header,names),problems=[];
+  const id=col('رقم الفاتورة'),date=col('التاريخ'),customer=col('العميل','الزبون','الطرف'),number=col('رقم الصنف'),name=mode==='customers'?col('اسم العميل','اسم المورد','الاسم','الطرف'):col('اسم الصنف','الصنف','المنتج','اسم');
+  const amounts=mode==='customers'?[]:(mode==='invoices'?[col('الكمية'),col('سعر القطعة','سعر الوحدة','السعر'),col('المدفوع عند البيع')]:[col('الكمية','المتوفر','المخزون'),col('سعر التكلفة','التكلفة'),col('سعر البيع','سعر القطعة','بيع')]).filter(place=>place>=0);
+  if(name<0)return [];
+  let started=false;
+  rows.slice(1).forEach((row,index)=>{
+    const cell=place=>place>=0?String(row[place]??'').trim():'',add=text=>problems.push(`سطر ${index+2}: ${text}`);
+    if(!row.some(value=>String(value??'').trim())||/^(خصم|إجمالي) فاتورة /.test(cell(Math.max(0,id))))return;
+    if(!cell(name))return add(mode==='customers'?'الاسم فارغ':'اسم الصنف فارغ');
+    amounts.forEach(place=>{if(cell(place)&&accountNumber(cell(place))===null)add(`${header[place]} غير مفهوم (${cell(place)})`)});
+    if(mode==='inventory'&&number>=0&&!cell(number)&&!db.items.some(item=>item.name.trim().toLocaleLowerCase()===cell(name).toLocaleLowerCase()))add(`${cell(name)} بدون رقم صنف`);
+    if(mode==='invoices'){
+      if(!cell(col('الكمية')))add('الكمية فارغة');
+      const more=started&&!cell(id)&&!cell(customer)&&!cell(date);if(more)return;
+      if(!cell(customer))return add('اسم العميل فارغ');
+      started=true;
+      if(date>=0&&!accountDate(cell(date)))add(cell(date)?`التاريخ غير صحيح (${cell(date)})`:'التاريخ فارغ');
+    }
+  });
+  return problems;
 }
 function showAccountsTools(){
   const on=document.getElementById('excelImportMode').value==='accounts';
