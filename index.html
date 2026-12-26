@@ -2247,7 +2247,7 @@ const PAPER_CSS=`
 .inv table{width:100%;min-width:520px;border-collapse:collapse;font-variant-numeric:tabular-nums}.inv thead{display:table-header-group}.inv tr{break-inside:avoid}
 .inv th{background:#1b2f55;color:#fff;font-size:13.5px;font-weight:600;padding:8px 10px;text-align:right;border:0;white-space:nowrap}.inv thead tr{background:#1b2f55}
 .inv td{padding:7px 10px;font-size:14.5px;text-align:right;border:0;border-bottom:1px solid #e3e8f0}.inv tbody tr:nth-child(even){background:#f6f8fb}.inv tbody tr:last-child td{border-bottom:2px solid #1b2f55}.inv tbody tr:hover{background:none}.inv tbody tr:nth-child(even):hover{background:#f6f8fb}.inv td.n{white-space:nowrap}
-.inv td .model{display:block;color:#56647a;font-size:12.5px;line-height:1.35}.inv td.c,.inv th.c{text-align:center}
+.inv td.model{font-size:14px;overflow-wrap:anywhere}.inv table.with-model{min-width:660px}.inv td.c,.inv th.c{text-align:center}
 .inv-end{display:grid;grid-template-columns:1fr 320px;gap:24px;margin-top:16px;break-inside:avoid;align-items:start}
 .inv-words small{display:block;color:#56647a}.inv-words b{display:block;color:#1b2f55;font-size:15px}.inv-words p{margin:10px 0 0;color:#56647a}.inv-words p strong{color:#1a2436}
 .inv-box{border:1px solid #d5dce7;border-radius:10px;overflow:hidden}
@@ -2353,8 +2353,10 @@ function companyStrip(){
   return contact.length?`<div class="inv-co">${contact.map(({key,label,value,icon})=>`<span><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#1b2f55"/><path d="${icon}" transform="translate(8 8)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${label}<bdi${key==='address'?'':' dir="ltr"'}>${escapeHtml(value)}</bdi></span></span>`).join('')}</div>`:'';
 }
 function companyFoot(){const note=companyNote();return note?`<div class="inv-foot"><div class="foot-note">${escapeHtml(note)}</div></div>`:''}function docCounts(doc){return {kinds:doc.lines.length,pieces:round2(doc.lines.reduce((sum,line)=>sum+Number(line.qty||0),0))}}
+// عمود الموديل يظهر فقط إذا كان لصنف واحد على الأقل موديل مسجل
+function hasModels(doc){return doc.lines.some(line=>line.model!=='-')}
 function paperHtml(doc,id,recordId){
-  const e=escapeHtml,counts=doc.receipt?null:docCounts(doc);
+  const e=escapeHtml,counts=doc.receipt?null:docCounts(doc),models=!doc.receipt&&hasModels(doc);
   const row=([label,value,kind=''])=>`<div class="inv-sum ${kind}"><span>${label}</span><strong>${value}</strong></div>`;
   return `<div class="inv" id="${id}" data-invoice-id="${recordId}"${doc.receipt?' data-receipt="1"':''}>
     <div class="inv-top"><div class="inv-logo">${LOGO_SVG}<div><b>${escapeHtml(companyName())}</b><span>${escapeHtml(companyLine())}</span></div></div><div class="inv-title"><strong>${doc.title}</strong><bdi>${doc.number}</bdi></div></div>${companyStrip()}
@@ -2362,7 +2364,7 @@ function paperHtml(doc,id,recordId){
       <div class="inv-party"><div class="who"><small>${doc.partyLabel}</small>${e(doc.party)}</div>${doc.phone?`<div>هاتف: <bdi dir="ltr">${e(doc.phone)}</bdi></div>`:''}${doc.address?`<div>${e(doc.address)}</div>`:''}</div>
       <div class="inv-facts">${doc.meta.map(([label,value,tone])=>`<div><small>${label}</small><strong${tone?` class="inv-tone ${tone}"`:''}><bdi>${e(value)}</bdi></strong></div>`).join('')}</div>
     </div>
-    ${doc.receipt?receiptBody(doc):`<div class="inv-scroll"><table><thead><tr><th class="c">م</th><th>الصنف</th><th>رقم القطعة</th><th class="c">الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${doc.lines.map((line,index)=>`<tr><td class="c">${index+1}</td><td><strong>${e(line.name)}</strong>${line.model!=='-'?`<span class="model">${e(line.model)}</span>`:''}</td><td><bdi>${e(line.number)}</bdi></td><td class="c">${line.qty}</td><td class="n">${line.price}</td><td class="n"><strong>${line.total}</strong></td></tr>`).join('')}</tbody></table></div>
+    ${doc.receipt?receiptBody(doc):`<div class="inv-scroll"><table${models?' class="with-model"':''}><thead><tr><th class="c">م</th><th>الصنف</th>${models?'<th>موديل السيارة</th>':''}<th>رقم القطعة</th><th class="c">الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${doc.lines.map((line,index)=>`<tr><td class="c">${index+1}</td><td><strong>${e(line.name)}</strong></td>${models?`<td class="model"><bdi>${e(line.model)}</bdi></td>`:''}<td${line.number.length<=16?' class="n"':''}><bdi>${e(line.number)}</bdi></td><td class="c">${line.qty}</td><td class="n">${line.price}</td><td class="n"><strong>${line.total}</strong></td></tr>`).join('')}</tbody></table></div>
     <div class="inv-end"><div class="inv-words"><small>المبلغ بالحروف</small><b>${amountWords(doc.total)}</b><p>عدد الأصناف: <strong>${counts.kinds}</strong>، إجمالي القطع: <strong>${counts.pieces}</strong></p></div><div class="inv-box">
       ${doc.before!==undefined?`<div id="previousBalanceRow" style="display:none">${row(['الرصيد السابق',doc.before])}</div>`:''}
       ${(doc.pre||[]).map(row).join('')}${row([doc.totalLabel,docMoney(doc.total),'grand'])}${doc.sums.map(row).join('')}
@@ -2375,7 +2377,7 @@ function paperHtml(doc,id,recordId){
 /* الطباعة أبيض وأسود: خطوط وإطارات بدل المساحات الغامقة. آخر اختيار يُستخدم في كل المطبوعات */
 const PRINT_MODE='accounting_print_mode';
 const MONO_CSS=`
-.inv,.inv .who,.inv .inv-logo b,.inv .inv-logo span,.inv .inv-title bdi,.inv-info small,.inv td .model,.inv-words small,.inv-words b,.inv-words p,.inv-words p strong,.inv-sign div,.inv h2,.inv small,.inv .date,.sheet-sub{color:#000}
+.inv,.inv .who,.inv .inv-logo b,.inv .inv-logo span,.inv .inv-title bdi,.inv-info small,.inv td.model,.inv-words small,.inv-words b,.inv-words p,.inv-words p strong,.inv-sign div,.inv h2,.inv small,.inv .date,.sheet-sub{color:#000}
 .inv-top,.inv-info,.inv-facts>div,.inv-box{border-color:#000}
 .inv-title{background:none;color:#000;border:2px solid #000;border-radius:8px;padding:4px 16px;min-width:190px}
 .inv-tone.paid,.inv-tone.due,.inv .badge{background:none;color:#000;border:1px solid #000}
@@ -2398,7 +2400,7 @@ function printPaper(id){
   const paper=document.getElementById(id);if(!paper)return false;
   const w=window.open('','','width=900,height=700');
   if(!w){notify('اسمح بالنوافذ المنبثقة للطباعة');return false}
-  w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${escapeHtml(companyName())} - ${paper.dataset.receipt?'إيصال':'فاتورة'}</title><style>@page{size:A4 portrait;margin:12mm}body{margin:0;background:#fff}${PAPER_CSS}.inv-scroll{overflow:visible}.inv table{min-width:0}${!paper.dataset.receipt&&paper.querySelectorAll('tbody tr').length<=10?'.inv{min-height:270mm;display:flex;flex-direction:column}.inv-foot{margin-top:auto;padding-top:20px}':''}${monoPrint()?MONO_CSS:''}</style></head><body>${printLogo(paper.outerHTML)}</body></html>`);
+  w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${escapeHtml(companyName())} - ${paper.dataset.receipt?'إيصال':'فاتورة'}</title><style>@page{size:A4 portrait;margin:12mm}body{margin:0;background:#fff}${PAPER_CSS}.inv-scroll{overflow:visible}.inv table,.inv table.with-model{min-width:0}${!paper.dataset.receipt&&paper.querySelectorAll('tbody tr').length<=10?'.inv{min-height:270mm;display:flex;flex-direction:column}.inv-foot{margin-top:auto;padding-top:20px}':''}${monoPrint()?MONO_CSS:''}</style></head><body>${printLogo(paper.outerHTML)}</body></html>`);
   w.document.close();w.focus();w.print();
   return true;
 }
@@ -2589,7 +2591,8 @@ async function drawDocPages(doc,show){
     return lines;
   };
   // موضع كل عمود وعرضه ومحاذاته
-  const columns=[['م',1132,44,'center'],['الصنف',1088,400],['رقم القطعة',664,190],['الكمية',426,76,'center'],['السعر',360,125],['الإجمالي',214,120]];
+  const models=!doc.receipt&&hasModels(doc);
+  const columns=models?[['م',1132,44,'center'],['الصنف',1088,285],['رقم القطعة',578,150],['الكمية',392,64,'center'],['السعر',346,116],['الإجمالي',214,120],['موديل السيارة',790,200]]:[['م',1132,44,'center'],['الصنف',1088,400],['رقم القطعة',664,190],['الكمية',426,76,'center'],['السعر',360,125],['الإجمالي',214,120]];
   const tableHead=()=>{bar(LEFT,y,RIGHT-LEFT,50,NAVY,[8,8,0,0]);columns.forEach(([label,x,,align])=>text(label,x,y+26,{size:21,weight:'600',color:'#fff',align}));y+=50};
   const newPage=()=>{
     const canvas=document.createElement('canvas');canvas.width=1240*SCALE;canvas.height=1754*SCALE;
@@ -2680,15 +2683,15 @@ async function drawDocPages(doc,show){
   }else{
   tableHead();
   doc.lines.forEach((entry,index)=>{
-    const name=wrap(entry.name,columns[1][2],23.5,'600',3),model=entry.model!=='-'?wrap(entry.model,columns[1][2],19.5,'400',2):[];
-    const rowHeight=24+name.length*30+model.length*25;
+    const name=wrap(entry.name,columns[1][2],23.5,'600',3),model=models?wrap(entry.model,columns[6][2],21.5,'400',3):[];
+    const rowHeight=24+Math.max(name.length,model.length)*30;
     if(y+rowHeight>LIMIT){newPage();tableHead()}
     if(index%2)bar(LEFT,y,RIGHT-LEFT,rowHeight,'#f6f8fb');
     const middle=y+rowHeight/2,cell=(value,column,style={})=>text(value,columns[column][1],middle,{size:22.5,max:columns[column][2],align:columns[column][3],...style});
-    let ty=y+12+15;
+    let ty=middle-(name.length-1)*15;
     name.forEach(part=>{text(part,columns[1][1],ty,{size:23.5,weight:'600',max:columns[1][2]});ty+=30});
-    ty-=3;
-    model.forEach(part=>{text(part,columns[1][1],ty,{size:19.5,color:GREY,max:columns[1][2]});ty+=25});
+    ty=middle-(model.length-1)*15;
+    model.forEach(part=>{text(`\u2068${part}\u2069`,columns[6][1],ty,{size:21.5,max:columns[6][2]});ty+=30});
     cell(index+1,0,{color:GREY});cell(`\u2068${entry.number}\u2069`,2);cell(entry.qty,3);cell(entry.price,4);cell(entry.total,5,{weight:'700'});
     y+=rowHeight;
     const end=index===doc.lines.length-1;
