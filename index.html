@@ -545,9 +545,11 @@
       <h2>إضافة عميل أو مورد</h2>
       <div class="grid">
         <div class="field"><label>الاسم</label><input id="contactName"></div>
-        <div class="field"><label>النوع</label><select id="contactType"><option value="customer">عميل</option><option value="supplier">مورد</option></select></div>
+        <div class="field"><label>النوع</label><select id="contactType" onchange="openingSide('contact')"><option value="customer">عميل</option><option value="supplier">مورد</option></select></div>
         <div class="field"><label>رقم الهاتف</label><input id="contactPhone"></div>
         <div class="field"><label>العنوان</label><input id="contactAddress"></div>
+        <div class="field"><label for="contactOpening">الرصيد الافتتاحي (اختياري)</label><input id="contactOpening" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+        <div class="field"><label for="contactOpeningSide">هذا الرصيد</label><select id="contactOpeningSide"><option value="payment">عليه (لنا عنده)</option><option value="receipt">له (عندنا)</option></select></div>
         <button class="btn btn-primary" onclick="addContact()">حفظ الطرف</button>
       </div>
     </div>
@@ -630,9 +632,11 @@
     <h2>تعديل البيانات</h2>
     <div class="grid">
       <div class="field"><label for="editContactName">الاسم</label><input id="editContactName" type="text"></div>
-      <div class="field"><label for="editContactType">النوع</label><select id="editContactType"><option value="customer">عميل</option><option value="supplier">مورد</option></select></div>
+      <div class="field"><label for="editContactType">النوع</label><select id="editContactType" onchange="openingSide('editContact')"><option value="customer">عميل</option><option value="supplier">مورد</option></select></div>
       <div class="field"><label for="editContactPhone">رقم الهاتف</label><input id="editContactPhone" type="text"></div>
       <div class="field"><label for="editContactAddress">العنوان</label><input id="editContactAddress" type="text"></div>
+      <div class="field"><label for="editContactOpening">الرصيد الافتتاحي</label><input id="editContactOpening" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+      <div class="field"><label for="editContactOpeningSide">هذا الرصيد</label><select id="editContactOpeningSide"><option value="payment">عليه (لنا عنده)</option><option value="receipt">له (عندنا)</option></select></div>
     </div>
     <p class="hint" id="editContactHint" style="margin:14px 0 0">لا يمكن تغيير النوع لأن له حركات مسجلة.</p>
     <div class="modal-actions"><button class="btn btn-dark" onclick="closeModal('editContactModal')">إلغاء</button><button class="btn btn-primary" onclick="saveContactEdit()">حفظ التعديل</button></div>
@@ -2357,13 +2361,38 @@ function invoiceGross(invoice){return Math.abs(round2(invoiceLines(invoice).redu
 function paymentLabel(invoice){return invoice.payment==='cash'?'نقدي':!invoice.paid?'آجل':invoiceDebt(invoice)<=0?'مدفوعة':'مدفوعة جزئيًا'}
 function paymentBadge(invoice){return `<span class="badge ${invoice.payment==='cash'||(invoice.paid&&invoiceDebt(invoice)<=0)?'cash':'credit'}">${paymentLabel(invoice)}</span>`}
 
+/* الرصيد الافتتاحي سند بعلامة opening مثل الرصيد السابق المستورد من Excel، فلا يغيّر الخزنة ولا يُحسب دفعة.
+   payment = عليه لنا، receipt = له عندنا، للعميل والمورد */
+function openingOf(id){return db.vouchers.find(v=>v.contactId===id&&v.opening==='balance')}
+function openingSide(form){
+  const field=key=>document.getElementById(form+key);
+  if(!field('Opening').value.trim())field('OpeningSide').value=field('Type').value==='supplier'?'receipt':'payment';
+}
+// المبلغ المكتوب، أو null إذا لم يكن رقمًا صحيحًا
+function readOpening(form){
+  const input=document.getElementById(form+'Opening'),text=westDigits(input.value).replace(/[,٬\s]/g,'').replace('٫','.');
+  if(!text)return 0;
+  if(/^\d+(\.\d+)?$/.test(text)&&Number(text)<1e12)return round2(text);
+  input.focus();notify('اكتب الرصيد الافتتاحي بالأرقام فقط، واختر عليه أو له من الخانة التي بجانبه');return null;
+}
+function setOpening(id,amount,type){
+  const old=openingOf(id);
+  if(!amount){if(old)db.vouchers=db.vouchers.filter(v=>v!==old);return}
+  if(old)return void Object.assign(old,{amount,type});
+  // يسبق كل حركات الطرف المسجلة من قبل
+  const dateKey=[...accountRows(id).map(row=>row.dateKey),localDateKey()].filter(Boolean).sort()[0],[y,m,d]=dateKey.split('-').map(Number);
+  db.vouchers.push({id:nextId(db.vouchers),date:new Date(y,m-1,d).toLocaleDateString('ar-EG'),dateKey,createdAt:new Date(y,m-1,d).toISOString(),historicalImport:true,contactId:id,type,amount,note:'رصيد افتتاحي',opening:'balance'});
+}
 function addContact(){
   const field=id=>document.getElementById(id),name=field('contactName').value.trim(),type=field('contactType').value;
   if(!name)return notify('أدخل اسم الطرف');
   if(db.contacts.some(c=>c.type===type&&normalizeSearch(c.name)===normalizeSearch(name)))return notify('هذا الاسم مسجل بالفعل، أضف ما يميزه');
-  db.contacts.push({id:nextId(db.contacts),name,type,phone:field('contactPhone').value.trim(),address:field('contactAddress').value.trim()});
-  ['contactName','contactPhone','contactAddress'].forEach(id=>field(id).value='');
-  save();notify(`تم تسجيل «${name}»`);
+  const opening=readOpening('contact');if(opening===null)return;
+  const id=nextId(db.contacts),side=field('contactOpeningSide').value;
+  db.contacts.push({id,name,type,phone:field('contactPhone').value.trim(),address:field('contactAddress').value.trim()});
+  setOpening(id,opening,side);
+  ['contactName','contactPhone','contactAddress','contactOpening'].forEach(id=>field(id).value='');openingSide('contact');
+  save();notify(`تم تسجيل «${name}»${opening?`، الرصيد الافتتاحي ${side==='payment'?'عليه':'له'}: ${money(opening)}`:''}`);
 }
 function saveItem(){
   const name=document.getElementById('itemName').value.trim();if(!name)return notify('أدخل اسم الصنف');
@@ -5307,17 +5336,27 @@ function editContact(id){
   const contact=db.contacts.find(c=>c.id===id);if(!contact)return;
   editingId=id;
   ['Name','Type','Phone','Address'].forEach(key=>document.getElementById('editContact'+key).value=contact[key.toLowerCase()]||'');
+  const opening=openingOf(id);document.getElementById('editContactOpening').value=opening?String(opening.amount):'';
+  if(opening)document.getElementById('editContactOpeningSide').value=opening.type;else openingSide('editContact');
   const locked=contactHasMoves(id)||(invoiceDraft.length>0&&invoiceDraftCustomerId===id);
   document.getElementById('editContactType').disabled=locked;
   document.getElementById('editContactHint').style.display=locked?'block':'none';
   document.getElementById('editContactModal').classList.add('open');
   document.getElementById('editContactName').focus();
 }
-function saveContactEdit(){
+function saveContactEdit(allowed){
   const contact=db.contacts.find(c=>c.id===editingId);if(!contact)return closeModal('editContactModal');
   const value=key=>document.getElementById('editContact'+key).value.trim(),name=value('Name'),type=value('Type');
   if(!name)return notify('أدخل الاسم');
   if(db.contacts.some(c=>c.id!==contact.id&&c.type===type&&normalizeSearch(c.name)===normalizeSearch(name)))return notify('هذا الاسم مسجل بالفعل، أضف ما يميزه');
+  const opening=readOpening('editContact');if(opening===null)return;
+  const side=value('OpeningSide'),old=openingOf(contact.id),changed=old?round2(old.amount)!==opening||old.type!==side:opening>0;
+  // رصيد مسجل من قبل لا يتغير إلا بكلمة السر، مثل تعديل الفواتير
+  if(changed&&old&&!adminReady&&allowed!==true){
+    if(!db.lock)return notify('حدد كلمة سر من صفحة «الضبط» أولًا، وبعدها غيّر الرصيد الافتتاحي');
+    return askPage(`تغيير الرصيد الافتتاحي لـ«${contact.name}» بكلمة سر الضبط`,()=>saveContactEdit(true));
+  }
+  if(changed)setOpening(contact.id,opening,side);
   Object.assign(contact,{name,type,phone:value('Phone'),address:value('Address')});
   closeModal('editContactModal');save();notify(`تم حفظ بيانات «${name}»`);
 }
