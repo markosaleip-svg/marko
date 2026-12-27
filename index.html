@@ -866,7 +866,7 @@ function invoicesSheet(invoices,withProfit=false){
     });
     if(invoice.note)rows.push(excelRow([`ملاحظات فاتورة ${invoice.id}`,'',invoice.note,...blank(withProfit?12:11)]));
     if(invoice.discount)rows.push(excelRow([`خصم فاتورة ${invoice.id}`,...blank(10),excelMoney(-sign*invoice.discount),...blank(withProfit?3:2)]));
-    rows.push(excelRow([`إجمالي فاتورة ${invoice.id}`,...blank(8),invoiceQuantity(invoice),'',excelMoney(invoice.total),...(isSale?[excelMoney(invoicePaid(invoice)),excelMoney(round2(invoice.total-invoicePaid(invoice)))]:['','']),...(withProfit?[excelMoney(invoiceProfit(invoice))]:[])],'total'),EXCEL_GAP);
+    rows.push(excelRow([`إجمالي فاتورة ${invoice.id}`,...blank(8),invoiceQuantity(invoice),'',excelMoney(invoice.total),...(isSale?[excelMoney(invoicePaid(invoice)),excelMoney(round2(invoice.total-invoicePaid(invoice)))]:['','']),...(withProfit?[profitUnknown(invoice)?'غير معروف':excelMoney(invoiceProfit(invoice))]:[])],'total'),EXCEL_GAP);
   });
   return excelTable('الفواتير',['رقم الفاتورة','التاريخ','العميل','نوع الحركة','طريقة الدفع','اسم الصنف','رقم الصنف','الباركود','موديل السيارة','الكمية','سعر القطعة','إجمالي الصنف','المدفوع عند البيع','المتبقي',...(withProfit?['الربح']:[])],rows,[115,80,140,130,80,170,100,90,140,60,85,95,110,85,85]);
 }
@@ -956,8 +956,8 @@ function exportReportExcel(){
   const invoices=reportInvoices(),expenses=expensesIn(document.getElementById('reportFrom').value,document.getElementById('reportTo').value);
   if(!invoices.length&&!expenses.length)return notify('لا توجد فواتير أو مصروفات في الفترة المحددة');
   const {from,to}=reportRange(),sums=reportFigures(from,to),line=(label,value,kind)=>kind?excelRow([label,excelMoney(value)],kind):[label,excelMoney(value)];
-  const summary=excelTable('ملخص الأرباح',['البيان','المبلغ'],[line('إجمالي المبيعات',sums.sales),line('المرتجعات',-sums.returns),line('صافي المبيعات',sums.net,'total'),line('تكلفة البضاعة المباعة',-sums.cost),line('ربح المبيعات',sums.gross,'total'),line('المصروفات',-sums.spent),line('صافي الربح',sums.profit,'total')],[190,120]);
-  const items=excelTable('المبيعات حسب الصنف',['الصنف','رقم الصنف','الكمية','المبيعات','الربح'],itemMovement(invoices).sort((a,b)=>b.sales-a.sales).map(row=>[row.name,row.number,row.qty,excelMoney(row.sales),excelMoney(row.profit)]),[220,120,70,110,110]);
+  const summary=excelTable('ملخص الأرباح',['البيان','المبلغ'],[line('إجمالي المبيعات',sums.sales),line('المرتجعات',-sums.returns),line('صافي المبيعات',sums.net,'total'),...(sums.uncosted?[line('مبيعات بدون تكلفة مسجلة (خارج الربح)',-sums.uncosted)]:[]),line('تكلفة البضاعة المباعة',-sums.cost),line('ربح المبيعات',sums.gross,'total'),line('المصروفات',-sums.spent),line('صافي الربح',sums.profit,'total')],[190,120]);
+  const items=excelTable('المبيعات حسب الصنف',['الصنف','رقم الصنف','الكمية','المبيعات','الربح'],itemMovement(invoices).sort((a,b)=>b.sales-a.sales).map(row=>[row.name,row.number,row.qty,excelMoney(row.sales),row.costed?excelMoney(row.profit):'غير معروف']),[220,120,70,110,110]);
   downloadExcel([summary,items,invoicesSheet(invoices,true),expensesSheet(expenses)],`تقرير-${localDateKey()}.xls`);
   notify('تم تصدير التقرير بصيغة Excel.');
 }
@@ -2155,15 +2155,23 @@ function partNumberHtml(number){return `<small style="display:block;color:var(--
 function invoiceItemNamesHtml(invoice){return invoiceLines(invoice).map(line=>escapeHtml(line.itemName)+partNumberHtml(linePartNumber(line))).join('')}
 function invoiceSearchText(invoice){return invoiceLines(invoice).map(line=>`${line.itemName} ${linePartNumber(line)}`).join(' ')}
 function invoiceQuantity(invoice){return invoiceLines(invoice).reduce((sum,line)=>sum+Number(line.qty||0),0)}
-function invoiceProfit(invoice){
-  // التكلفة ترجع فقط لو القطعة رجعت للمخزون، والمرتجع الهالك خسارة كاملة
-  const returnSign=invoice.type!=='return'?1:returnRestocks(invoice)?-1:0;
-  const discount=(invoice.type==='return'?-1:1)*Number(invoice.discount||0);
-  return invoiceLines(invoice).reduce((sum,line)=>{
-    const storedCost=Number.isFinite(Number(line.unitCost))?Number(line.unitCost):Number(db.items.find(item=>item.id===line.itemId)?.cost||0);
-    return sum+Number(line.total||0)-returnSign*storedCost*Number(line.qty||0);
-  },0)-discount;
+function lineCost(line){return Number.isFinite(Number(line.unitCost))?Number(line.unitCost):Number(db.items.find(item=>item.id===line.itemId)?.cost||0)}
+/* نتيجة كل سطر بعد نصيبه من الخصم. سطر بدون تكلفة مسجلة يبقى في المبيعات ولا يدخل الربح (known=false)،
+   ومرتجعه مثله حتى لا يُخصم من الربح ما لم يدخل فيه */
+function invoiceResults(invoice){
+  const isReturn=invoice.type==='return',sign=isReturn?-1:1,costSign=!isReturn?1:returnRestocks(invoice)?-1:0,gross=invoice.discount?invoiceGross(invoice):0;
+  const source=isReturn&&db.invoices.find(entry=>entry.type==='sale'&&entry.id===Number(invoice.returnSourceInvoiceId));
+  return invoiceLines(invoice).map(line=>{
+    // التكلفة ترجع فقط لو القطعة رجعت للمخزون، والمرتجع الهالك خسارة كاملة
+    const total=Number(line.total||0),qty=Number(line.qty||0),sales=total-(gross?sign*Number(invoice.discount)*Math.abs(total)/gross:0),cost=lineCost(line);
+    const sold=source?invoiceLines(source).find(entry=>Number(entry.itemId)===Number(line.itemId)):null,known=cost>0&&(!sold||lineCost(sold)>0);
+    return {line,sign,qty,sales,known,profit:known?sales-costSign*cost*qty:0};
+  });
 }
+function invoiceProfit(invoice){return invoiceResults(invoice).reduce((sum,row)=>sum+row.profit,0)}
+function invoiceUncosted(invoice){return invoiceResults(invoice).reduce((sum,row)=>sum+(row.known?0:row.sales),0)}
+// لا يوجد سطر واحد معروف التكلفة، فالربح غير معروف وليس صفرًا
+function profitUnknown(invoice){return invoiceResults(invoice).every(row=>!row.known)}
 /* المدفوع وقت البيع، والمتبقي على العميل من الفاتورة */
 function invoicePaid(invoice){return invoice.type!=='sale'?0:invoice.payment==='cash'?Number(invoice.total||0):Number(invoice.paid||0)}
 function invoiceDebt(invoice){return invoice.type==='sale'?round2(Number(invoice.total||0)-invoicePaid(invoice)):Number(invoice.total||0)}
@@ -2666,7 +2674,7 @@ function updateInvoiceItemPriceLabels(){
 const REPORT_TYPES={full:'التقرير الشامل',sales:'تقرير المبيعات والأرباح',expenses:'تقرير المصروفات',debts:'تقرير المديونيات',stock:'تقرير المخزون'};
 const REPORT_CSS=`
 .rep h2{font-size:15px;color:#1b2f55;margin:0 0 8px;padding-right:9px;border-right:4px solid #c62f2b;line-height:1.3;break-after:avoid}
-.rep-sec{margin-top:18px}.rep-keep{break-inside:avoid}.rep-note{color:#56647a;font-size:11.5px;margin:-3px 0 8px}
+.rep-sec{margin-top:18px}.rep-keep{break-inside:avoid}.rep .rep-warn{border:1px solid #b98a2c;border-radius:8px;padding:8px 14px;margin:14px 0 0;color:#6b4506;font-size:14px;font-weight:600}.rep-note{color:#56647a;font-size:11.5px;margin:-3px 0 8px}
 .rep-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px;border:1px solid #d5dce7;border-right:4px solid #1b2f55;border-radius:6px;margin-top:10px;padding:8px 14px}.rep-bar small{color:#56647a}.rep-bar strong{color:#1b2f55}
 .rep-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}.rep-kpi{border:1px solid #d5dce7;border-radius:8px;padding:10px 12px;break-inside:avoid}.rep-kpi small{display:block;color:#56647a;font-size:11.5px}.rep-kpi strong{display:block;font-size:17px;color:#1b2f55;white-space:nowrap}.rep-kpi.main{background:#1b2f55;border-color:#1b2f55}.rep-kpi.main strong{color:#fff}.rep-kpi.main small{color:#cdd8ea}
 .rep-kpi em{display:block;font-style:normal;font-size:11px;color:#56647a}.rep-kpi em.up{color:#0f5c38}.rep-kpi em.down{color:#a32020}.rep-kpi.main em{color:#fff}
@@ -2679,7 +2687,7 @@ const REPORT_CSS=`
 @media screen{.report-paper{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:26px;max-width:940px;margin:0 auto;box-shadow:0 4px 18px #0f1a3012}.rep-scroll{overflow-x:auto}}
 @media screen and (max-width:700px){.report-paper{padding:14px}.rep-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rep-two{grid-template-columns:minmax(0,1fr)}.rep-kpi strong{font-size:15px}.inv.rep th,.inv.rep td{padding:6px 5px;font-size:11px}}
 `;
-const REPORT_MONO='.rep h2{color:#000;border-color:#000}.rep-kpi.main{background:#fff;border:2px solid #000}.rep-kpi strong,.rep-kpi.main strong,.rep-kpi small,.rep-kpi.main small,.rep-kpi em,.rep-kpi.main em,.rep .neg,.rep-bar strong,.rep-bar small{color:#000}.rep-bar{border-color:#000}.rep tr.sum td,.rep tr.grand td{background:#fff;color:#000;border-top:2px solid #000}.rep tr.grand .neg{color:#000}.rep-chart i,.rep-share b{background:#444}.rep-share{background:#e6e6e6}';
+const REPORT_MONO='.rep h2{color:#000;border-color:#000}.rep .rep-warn{color:#000;border-color:#000}.rep-kpi.main{background:#fff;border:2px solid #000}.rep-kpi strong,.rep-kpi.main strong,.rep-kpi small,.rep-kpi.main small,.rep-kpi em,.rep-kpi.main em,.rep .neg,.rep-bar strong,.rep-bar small{color:#000}.rep-bar{border-color:#000}.rep tr.sum td,.rep tr.grand td{background:#fff;color:#000;border-top:2px solid #000}.rep tr.grand .neg{color:#000}.rep-chart i,.rep-share b{background:#444}.rep-share{background:#e6e6e6}';
 document.head.insertAdjacentHTML('beforeend',`<style id="reportStyle">${REPORT_CSS}</style>`);
 function reportRange(){return {from:document.getElementById('reportFrom').value,to:document.getElementById('reportTo').value}}
 function invoicesIn(from,to){return db.invoices.filter(i=>{const key=entryDateKey(i);return key?(!from||key>=from)&&(!to||key<=to):!from&&!to})}
@@ -2706,9 +2714,10 @@ function previousRange(from,to){
 function reportFigures(from,to){
   const invoices=invoicesIn(from,to),expenses=expensesIn(from,to),sum=list=>round2(list.reduce((n,i)=>n+Number(i.total||0),0));
   const sales=sum(invoices.filter(i=>i.type==='sale')),returns=-sum(invoices.filter(i=>i.type==='return')),net=round2(sales-returns);
-  const gross=round2(invoices.reduce((n,i)=>n+invoiceProfit(i),0)),spent=round2(sumAmounts(expenses));
-  return {invoices,expenses,sales,returns,net,gross,cost:round2(net-gross),spent,profit:round2(gross-spent)};
+  const gross=round2(invoices.reduce((n,i)=>n+invoiceProfit(i),0)),spent=round2(sumAmounts(expenses)),uncosted=round2(invoices.reduce((n,i)=>n+invoiceUncosted(i),0));
+  return {invoices,expenses,sales,returns,net,uncosted,costedNet:round2(net-uncosted),gross,cost:round2(net-uncosted-gross),spent,profit:round2(gross-spent)};
 }
+function uncostedText(value){return `مبيعات بقيمة ${money(value)} تكلفتها غير مسجلة. محسوبة في المبيعات، وغير محسوبة في الربح.`}
 function reportBuckets(invoices,from,to){
   const keys=invoices.map(entryDateKey).filter(Boolean).sort();
   from=from||keys[0];to=to||localDateKey();if(!from||from>to)return {unit:'',list:[]};
@@ -2749,14 +2758,14 @@ function reportHtml(type,from,to,limit=Infinity){
   const stockCost=round2(db.items.reduce((n,i)=>n+i.qty*i.cost,0)),stockSale=round2(db.items.reduce((n,i)=>n+i.qty*i.price,0)),drawer=cashNow(),short=db.items.filter(isLowStock).sort((a,b)=>a.qty-b.qty);
   const bestSeller=[...items].sort((a,b)=>b.sales-a.sales),bestProfit=[...items].sort((a,b)=>b.profit-a.profit)[0],chart=reportBuckets(now.invoices,from,to),peak=Math.max(0,...chart.list.map(b=>b.value));
   const parts={
-    summary:()=>kpis([kpi('صافي الربح',money(now.profit),change(now.profit,old?.profit),'main'),kpi('صافي المبيعات',money(now.net),change(now.net,old?.net)),kpi('المصروفات',money(now.spent),change(now.spent,old?.spent,false)),kpi('عدد فواتير البيع',count(now.invoices.filter(i=>i.type==='sale').length),change(now.invoices.filter(i=>i.type==='sale').length,old?.invoices.filter(i=>i.type==='sale').length))]),
+    summary:()=>(now.uncosted?`<div class="rep-note rep-warn">${uncostedText(now.uncosted)}</div>`:'')+kpis([kpi('صافي الربح',money(now.profit),change(now.profit,old?.profit),'main'),kpi('صافي المبيعات',money(now.net),change(now.net,old?.net)),kpi('المصروفات',money(now.spent),change(now.spent,old?.spent,false)),kpi('عدد فواتير البيع',count(now.invoices.filter(i=>i.type==='sale').length),change(now.invoices.filter(i=>i.type==='sale').length,old?.invoices.filter(i=>i.type==='sale').length))]),
     detail:()=>{
       const sold=now.invoices.filter(i=>i.type==='sale'),total=list=>round2(list.reduce((n,i)=>n+Number(i.total||0),0));
       return kpis([kpi('مبيعات نقدية',money(total(sold.filter(i=>i.payment==='cash')))),kpi('مبيعات آجلة',money(total(sold.filter(i=>i.payment!=='cash')))),kpi('خصومات المبيعات',money(round2(now.invoices.reduce((n,i)=>n+(i.type==='sale'?1:-1)*Number(i.discount||0),0)))),kpi('المشتريات',money(total(db.purchases.filter(p=>(!from||p.dateKey>=from)&&(!to||p.dateKey<=to)))))]);
     },
     points:()=>{
       const best=chart.unit==='day'&&peak>0?chart.list.find(b=>b.value===peak):null,list=[
-        now.net>0&&`صافي الربح ${percent(now.profit,now.net)} من صافي المبيعات${now.profit<0?'، أي أن الفترة انتهت بخسارة':''}.`,
+        now.costedNet>0&&`صافي الربح ${percent(now.profit,now.costedNet)} من ${now.uncosted?'المبيعات المسجلة تكلفتها':'صافي المبيعات'}${now.profit<0?'، أي أن الفترة انتهت بخسارة':''}.`,
         bestSeller[0]?.sales>0&&`الأعلى مبيعًا: ${e(bestSeller[0].name)} بقيمة ${money(bestSeller[0].sales)}، وهو ${percent(bestSeller[0].sales,now.net)} من المبيعات.`,
         bestProfit?.profit>0&&`الأعلى ربحًا: ${e(bestProfit.name)} بربح ${money(bestProfit.profit)}.`,
         best&&`أعلى يوم بيع: ${date(best.key)} بمبيعات ${money(best.value)}.`,
@@ -2764,13 +2773,13 @@ function reportHtml(type,from,to,limit=Infinity){
         type==='full'&&short.length&&`${count(short.length)} من الأصناف وصل للحد الأدنى أو نفد.`].filter(Boolean);
       return list.length?section('أبرز النقاط',`<ul class="rep-points">${list.map(text=>`<li>${text}</li>`).join('')}</ul>`,'',true):'';
     },
-    income:()=>section('قائمة الأرباح',`<table><thead><tr><th>البيان</th><th>المبلغ</th>${old?'<th>الفترة السابقة</th>':''}</tr></thead><tbody>${[['إجمالي المبيعات','sales'],['المرتجعات','returns',-1],['صافي المبيعات','net',1,'sum'],['تكلفة البضاعة المباعة','cost',-1],['ربح المبيعات','gross',1,'sum'],['المصروفات','spent',-1],['صافي الربح','profit',1,'grand']].map(([label,key,sign=1,kind=''])=>{const show=value=>sign<0?(value>0?`(${money(value)})`:money(-value||0)):amount(value);return `<tr class="${kind}"><td>${label}</td><td class="n">${show(now[key])}</td>${old?`<td class="n">${show(old[key])}</td>`:''}</tr>`}).join('')}</tbody></table>`,'المبالغ بين القوسين تُخصم.',true),
+    income:()=>section('قائمة الأرباح',`<table><thead><tr><th>البيان</th><th>المبلغ</th>${old?'<th>الفترة السابقة</th>':''}</tr></thead><tbody>${[['إجمالي المبيعات','sales'],['المرتجعات','returns',-1],['صافي المبيعات','net',1,'sum'],...(now.uncosted||old?.uncosted?[['مبيعات بدون تكلفة مسجلة (خارج الربح)','uncosted',-1]]:[]),['تكلفة البضاعة المباعة','cost',-1],['ربح المبيعات','gross',1,'sum'],['المصروفات','spent',-1],['صافي الربح','profit',1,'grand']].map(([label,key,sign=1,kind=''])=>{const show=value=>sign<0?(value>0?`(${money(value)})`:money(-value||0)):amount(value);return `<tr class="${kind}"><td>${label}</td><td class="n">${show(now[key])}</td>${old?`<td class="n">${show(old[key])}</td>`:''}</tr>`}).join('')}</tbody></table>`,'المبالغ بين القوسين تُخصم.',true),
     trend:()=>chart.list.length&&peak>0?section(`المبيعات ${({day:'اليومية',week:'الأسبوعية',month:'الشهرية'})[chart.unit]}`,`<div class="rep-chart" role="img" aria-label="أعلى قيمة ${money(peak)}">${chart.list.map((b,index)=>`<div title="${b.label}: ${money(b.value)}">${b.value===peak&&chart.list.findIndex(x=>x.value===peak)===index?`<b>${Math.round(b.value).toLocaleString('en-US')}</b>`:''}${b.value>0?`<i style="height:${Math.max(2,Math.round(b.value/peak*110))}px"></i>`:''}<span>${chart.list.length<=16||index%2===0?b.label:''}</span></div>`).join('')}</div>`,chart.unit==='week'?'كل عمود أسبوع يبدأ بالتاريخ المكتوب تحته.':'',true):'',
     balances:()=>section('الأرصدة الآن',kpis([kpi('الموجود في الخزنة',drawer===null?'-':money(drawer)),kpi('مستحق لنا على العملاء',money(owed)),kpi('مستحق علينا للموردين',money(due)),kpi('قيمة المخزون بالتكلفة',money(stockCost))]),'أرصدة وقت إصدار التقرير، وليست أرصدة نهاية الفترة.',true),
-    items:()=>section(type==='sales'?'المبيعات حسب الصنف':'أعلى 10 أصناف مبيعًا',table(['الصنف','#الكمية','#المبيعات','#الربح','#نسبة الربح'],(type==='sales'?bestSeller:bestSeller.slice(0,10)).map(row=>[part(row.name,row.number,row.item?.model),count(row.qty),amount(row.sales),amount(row.profit),percent(row.profit,row.sales)]),type==='sales'?['الإجمالي',count(items.reduce((n,r)=>n+r.qty,0)),amount(now.net),amount(now.gross),percent(now.gross,now.net)]:null),'بعد المرتجعات والخصومات.'),
+    items:()=>section(type==='sales'?'المبيعات حسب الصنف':'أعلى 10 أصناف مبيعًا',table(['الصنف','#الكمية','#المبيعات','#الربح','#نسبة الربح'],(type==='sales'?bestSeller:bestSeller.slice(0,10)).map(row=>[part(row.name,row.number,row.item?.model),count(row.qty),amount(row.sales),row.costed?amount(row.profit):'غير معروف',row.costed?percent(row.profit,round2(row.sales-row.uncosted)):'-']),type==='sales'?['الإجمالي',count(items.reduce((n,r)=>n+r.qty,0)),amount(now.net),amount(now.gross),percent(now.gross,now.costedNet)]:null),'بعد المرتجعات والخصومات.'),
     expenses:()=>section('المصروفات حسب البند',table(['البند','#المبلغ','#النسبة',''],groupExpenses(now.expenses).map(([name,value],index,all)=>[e(name),money(value),percent(value,now.spent),share(value,all[0][1])]),['الإجمالي',money(now.spent),'100%',''],'لا توجد مصروفات في هذه الفترة'),'',true),
     expenseList:()=>section('تفاصيل المصروفات',table(['#التاريخ','البند','البيان','مدفوع من','#المبلغ'],[...now.expenses].sort((a,b)=>a.dateKey.localeCompare(b.dateKey)||a.id-b.id).map(x=>[docDate(x),e(x.category),e(x.note||'-'),channelName(x),money(x.amount)]),['الإجمالي','','','',money(now.spent)],'لا توجد مصروفات في هذه الفترة')),
-    invoices:()=>section('فواتير البيع والمرتجعات',table(['#رقم','#التاريخ','العميل','النوع','الدفع','#الإجمالي','#الربح'],now.invoices.map(i=>[i.id,e(docDate(i)),e(contactName(i.customerId)),i.type==='sale'?'بيع':'مرتجع',i.type==='sale'?paymentLabel(i):'-',amount(i.total),amount(round2(invoiceProfit(i)))]),['الإجمالي','','','','',amount(now.net),amount(now.gross)],'لا توجد فواتير في هذه الفترة')),
+    invoices:()=>section('فواتير البيع والمرتجعات',table(['#رقم','#التاريخ','العميل','النوع','الدفع','#الإجمالي','#الربح'],now.invoices.map(i=>[i.id,e(docDate(i)),e(contactName(i.customerId)),i.type==='sale'?'بيع':'مرتجع',i.type==='sale'?paymentLabel(i):'-',amount(i.total),profitUnknown(i)?'غير معروف':amount(round2(invoiceProfit(i)))]),['الإجمالي','','','','',amount(now.net),amount(now.gross)],'لا توجد فواتير في هذه الفترة')),
     debtors:()=>section('مستحق لنا على العملاء',table(['العميل','#الهاتف','#آخر حركة','#المستحق','#النسبة'],(type==='full'?debtors.slice(0,10):debtors).map(c=>[e(c.name),`<bdi dir="ltr">${e(c.phone||'-')}</bdi>`,lastMoveOf(c)?date(lastMoveOf(c)):'-',money(c.balance),percent(c.balance,owed)]),[type==='full'&&debtors.length>10?`إجمالي كل العملاء (${count(debtors.length)})`:'الإجمالي','','',money(owed),'100%'],'لا توجد مديونيات على العملاء'),type==='full'&&debtors.length>10?'أعلى 10 عملاء، والقائمة الكاملة في تقرير المديونيات.':''),
     suppliers:()=>section('مستحق علينا للموردين',table(['المورد','#الهاتف','#آخر حركة','#المستحق','#النسبة'],suppliers.map(c=>[e(c.name),`<bdi dir="ltr">${e(c.phone||'-')}</bdi>`,lastMoveOf(c)?date(lastMoveOf(c)):'-',money(c.balance),percent(c.balance,due)]),['الإجمالي','','',money(due),'100%'],'لا توجد مستحقات للموردين')),
     shortage:()=>section('أصناف تحتاج شراء',table(['الصنف','#المتاح','#الحد الأدنى','الحالة'],short.map(i=>[part(i.name,productNumber(i),i.model),count(i.qty),count(minQty(i)),i.qty<=0?'<span class="neg">نفد</span>':'قارب على النفاد']),null,'كل الأصناف متوفرة بكميات كافية')),
@@ -2883,7 +2892,8 @@ function renderDashboard(){
   set('dashMonthSub',`نفس الفترة من الشهر الماضي ${money(sum(between(localDateKey(lastStart),localDateKey(lastEnd))))}`);
   const profit=round2(month.reduce((n,i)=>n+invoiceProfit(i),0)),expenses=expensesIn(monthStart,todayKey),spent=sumAmounts(expenses),drawer=cashNow();
   set('dashProfit',money(profit-spent));
-  set('dashProfitSub',`ربح المبيعات ${money(profit)}`);
+  const uncosted=round2(month.reduce((n,i)=>n+invoiceUncosted(i),0));
+  set('dashProfitSub',`ربح المبيعات ${money(profit)}${uncosted?`، بدون مبيعات ${money(uncosted)} تكلفتها غير مسجلة`:''}`);
   set('dashExpenses',money(spent));
   set('dashExpensesSub',expenses.length?`أكبر بند: ${groupExpenses(expenses)[0][0]}`:'لا توجد مصروفات مسجلة');
   set('dashCash',drawer===null?'-':money(drawer));
@@ -3259,16 +3269,14 @@ function renderLowStock(){
 function itemMovement(invoices){
   const rows=new Map();
   invoices.forEach(invoice=>{
-    const sign=invoice.type==='return'?-1:1,costSign=sign>0?1:returnRestocks(invoice)?-1:0,gross=invoice.discount?invoiceGross(invoice):0;
-    invoiceLines(invoice).forEach(line=>{
+    invoiceResults(invoice).forEach(({line,sign,qty,sales,known:costed,profit})=>{
       const known=db.items.find(item=>item.id===Number(line.itemId)),item=known&&lineIsItem(line,known.id)?known:null,key=item?`i${item.id}`:`n${normalizeSearch(line.itemName)}`;
-      if(!rows.has(key))rows.set(key,{item,name:item?item.name:line.itemName,number:item?productNumber(item):line.itemNumber||'',qty:0,sales:0,profit:0});
-      const row=rows.get(key),total=Number(line.total||0),qty=Number(line.qty||0),cut=gross?sign*Number(invoice.discount)*Math.abs(total)/gross:0;
-      const cost=Number.isFinite(Number(line.unitCost))?Number(line.unitCost):Number(known?.cost||0);
-      row.qty+=sign*qty;row.sales+=total-cut;row.profit+=total-cut-costSign*cost*qty;
+      if(!rows.has(key))rows.set(key,{item,name:item?item.name:line.itemName,number:item?productNumber(item):line.itemNumber||'',qty:0,sales:0,profit:0,uncosted:0,costed:false});
+      const row=rows.get(key);
+      row.qty+=sign*qty;row.sales+=sales;row.profit+=profit;if(costed)row.costed=true;else row.uncosted+=sales;
     });
   });
-  return [...rows.values()].map(row=>({...row,sales:round2(row.sales),profit:round2(row.profit)}));
+  return [...rows.values()].map(row=>({...row,sales:round2(row.sales),profit:round2(row.profit),uncosted:round2(row.uncosted)}));
 }
 let moveOpen={};
 function toggleMove(id){moveOpen[id]=!moveOpen[id];renderMovement()}
@@ -3284,7 +3292,7 @@ function renderMovement(){
   const name=(title,number,model)=>`<td><strong>${escapeHtml(title)}</strong><small class="date">${model?`${escapeHtml(model)}، `:''}رقم <bdi dir="ltr">${escapeHtml(number||'-')}</bdi></small></td>`;
   const count=value=>value.toLocaleString('en-US',{maximumFractionDigits:2});
   const stockRow=(item,tone)=>`<tr>${name(item.name,productNumber(item),item.model)}<td><span class="badge ${tone}">${count(Number(item.qty||0))}</span></td><td>${count(minQty(item))}</td><td>${count(soldQty(item))}</td><td><button class="btn btn-dark btn-sm" onclick="buyItem(${item.id})">شراء</button></td></tr>`;
-  const saleRow=row=>`<tr>${name(row.name,row.number,row.item?.model)}<td>${count(row.qty)}</td><td class="num">${money(row.sales)}</td><td class="num">${row.profit<0?`<strong class="short">${money(row.profit)}</strong>`:money(row.profit)}</td><td>${row.sales>0?`${Math.round(row.profit/row.sales*100)}%`:'-'}</td></tr>`;
+  const saleRow=row=>`<tr>${name(row.name,row.number,row.item?.model)}<td>${count(row.qty)}</td><td class="num">${money(row.sales)}</td><td class="num">${!row.costed?'غير معروف':row.profit<0?`<strong class="short">${money(row.profit)}</strong>`:money(row.profit)}</td><td>${row.costed&&row.sales-row.uncosted>0?`${Math.round(row.profit/(row.sales-row.uncosted)*100)}%`:'-'}</td></tr>`;
   const stockHead=['الصنف','المتاح','الحد الأدنى','المباع في الفترة',''],saleHead=['الصنف','الكمية المباعة','المبيعات','الربح','نسبة الربح'];
   const show=(id,list,head,row,none)=>{
     document.getElementById(`${id}Count`).textContent=count(list.length);
