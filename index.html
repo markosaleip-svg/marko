@@ -517,6 +517,12 @@
         <div class="admin-pick"><div class="field"><label for="adminKind">النوع</label><select id="adminKind" onchange="adminField('adminSearch').value='';renderAdminList()"></select></div><div class="field"><label for="adminSearch">بحث</label><input id="adminSearch" type="search" autocomplete="off" placeholder="الاسم أو الرقم أو التاريخ" oninput="renderAdminList()"></div></div>
         <div id="adminList"></div>
       </div>
+      <div class="box" id="trashBox">
+        <div class="box-head"><h2>سلة المحذوفات</h2><button type="button" class="btn btn-danger btn-sm" id="trashEmpty" onclick="emptyTrash()">تفريغ السلة نهائيًا</button></div>
+        <p class="hint" style="margin:0 0 12px">كل ما تحذفه يبقى هنا حتى ترجعه أو تحذفه نهائيًا.</p>
+        <div class="field" id="trashSearchField" style="max-width:420px"><label for="trashSearch">بحث في المحذوفات</label><input id="trashSearch" type="search" autocomplete="off" placeholder="الاسم أو الرقم أو التاريخ" oninput="renderTrash()"></div>
+        <div id="trashList"></div>
+      </div>
       <div class="box">
         <h2>البيانات والأجهزة</h2>
         <div class="modal-actions" style="justify-content:flex-start;margin-top:0"><button type="button" class="btn btn-dark" onclick="openExcelModal()">استيراد بيانات من Excel</button><button type="button" class="btn btn-dark" id="adminBackupButton" onclick="openAdminBackups()">الرجوع لنسخة يوم سابق</button><button type="button" class="btn btn-danger" id="adminUnlinkButton" onclick="unlinkSync()">تسجيل خروج هذا الجهاز</button></div>
@@ -980,7 +986,7 @@ function load(){
   data.items=(data.items||[]).map(item=>({...item,itemNumber:item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`,code:!item.code||item.code===legacyBarcodeForItemId(item.id)?barcodeForItemId(item.id):item.code}));
   return completeDb(data);
 }
-function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
+function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','trash'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
 function save(){
   try{vault.setItem(DB,JSON.stringify(db))}
   catch(error){notify('تعذر حفظ البيانات: مساحة التخزين في المتصفح ممتلئة أو غير متاحة. صدّر نسخة Excel الآن قبل إغلاق الصفحة.')}
@@ -1667,10 +1673,8 @@ async function sendPaper(){
 async function deletePaper(id){
   if(adminBlocked())return;
   const paper=db.papers.find(entry=>entry.id===id);
-  if(!paper||!await ask(`حذف الفاتورة الورق «${paperName(paper)}» بتاريخ ${docDate(paper)} وصورها من البرنامج؟${getSync()?'\nستُحذف من الجهاز الآخر أيضًا.':''}`))return;
-  db.papers=db.papers.filter(entry=>entry.id!==id);save();
-  paper.photos.forEach(photo=>{photoStore('photos','readwrite',store=>store.delete(photo)).catch(()=>{});URL.revokeObjectURL(photoUrls.get(photo));photoUrls.delete(photo)});
-  notify('تم حذف الفاتورة الورق');
+  if(!paper||!await ask(`حذف الفاتورة الورق «${paperName(paper)}» بتاريخ ${docDate(paper)} وصورها من البرنامج؟${TRASH_NOTE}`))return;
+  toTrash('papers',paper);db.papers=db.papers.filter(entry=>entry.id!==id);save();notify(TRASH_DONE);
 }
 /* الصور تنتقل بين الجهازين صورة صورة بعد مزامنة البيانات، وتُحفظ في Google Drive الخاص بالمستخدم */
 let photosRunning=false,photoScriptOld=0;
@@ -1922,6 +1926,9 @@ function mergeFields(base,local,remote,addQty){
   return out;
 }
 const recordKey=record=>record.id??record.dateKey;
+// سلة المحذوفات: القوائم التي تنتقل إليها، وما فيها أصناف منها
+const TRASH_KINDS=['items','contacts','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','papers'],TRASH_BILLS=['invoices','purchases','quotes'];
+const TRASH_NOTE='\n\nسينتقل إلى «سلة المحذوفات» في صفحة الضبط، ويمكنك إرجاعه منها.',TRASH_DONE='تم الحذف. تجده في «سلة المحذوفات» في صفحة الضبط';
 function mergeData(base,local,remote){
   base=completeDb(structuredClone(base));local=completeDb(structuredClone(local));remote=completeDb(structuredClone(remote));
   const notes=[],maps={},index=list=>new Map((list||[]).map(record=>[recordKey(record),record]));
@@ -1929,8 +1936,8 @@ function mergeData(base,local,remote){
   // سجلات جديدة على الجهازين أخذت نفس الرقم: يُعاد ترقيم سجل هذا الجهاز وتُعدَّل كل الإشارات إليه
   ['contacts','items','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','transit'].forEach(name=>{
     const map=maps[name]=new Map(),before=index(base[name]),there=index(remote[name]),mine=local[name]||[];
-    const used=name==='items'?[base,local,remote].flatMap(data=>[...data.invoices,...data.purchases,...data.quotes].flatMap(invoiceLines).map(line=>Number(line.itemId||0))):[];
-    let free=[...(base[name]||[]),...mine,...(remote[name]||[])].reduce((max,record)=>Math.max(max,Number(record.id)||0),used.reduce((max,id)=>Math.max(max,id),0))+1;
+    const used=name==='items'?[base,local,remote].flatMap(data=>[...data.invoices,...data.purchases,...data.quotes,...data.trash.filter(entry=>TRASH_BILLS.includes(entry.kind)).map(entry=>entry.record)].flatMap(invoiceLines).map(line=>Number(line.itemId||0))):[];
+    let free=[...(base[name]||[]),...mine,...(remote[name]||[]),...[base,local,remote].flatMap(data=>data.trash.filter(entry=>entry.kind===name).map(entry=>entry.record))].reduce((max,record)=>Math.max(max,Number(record.id)||0),used.reduce((max,id)=>Math.max(max,id),0))+1;
     const fresh=(remote[name]||[]).filter(record=>!before.has(record.id));
     mine.forEach(record=>{
       if(before.has(record.id)||sameData(record,there.get(record.id)))return;
@@ -1943,6 +1950,7 @@ function mergeData(base,local,remote){
   const refs={customerId:'contacts',supplierId:'contacts',contactId:'contacts',itemId:'items',returnSourceInvoiceId:'invoices',sourceInvoiceId:'invoices',postedInvoiceId:'invoices',orderId:'orders',transitId:'transit'};
   const fix=record=>{Object.keys(refs).forEach(key=>{if(record[key])record[key]=moved(refs[key],record[key])});[record.items,record.transit].filter(Array.isArray).forEach(list=>list.forEach(fix))};
   ['invoices','purchases','vouchers','collections','papers','quotes','orders','transit'].forEach(name=>(local[name]||[]).forEach(fix));
+  local.trash.forEach(entry=>{fix(entry.record);fix(entry);(entry.stock||[]).forEach(fix)});
   Object.entries(maps).forEach(([name,map])=>{
     local[name]=(local[name]||[]).filter(record=>!record.twin);
     local[name].forEach(record=>{
@@ -1985,11 +1993,16 @@ function mergeData(base,local,remote){
   }));
   // فاتورة حُذفت على الجهازين: كل جهاز ألغى أثرها على المخزون، فيُحسب مرة واحدة
   const stockEffect=(record,name)=>name==='purchases'?1:record.type==='sale'?-1:returnRestocks(record)?1:0;
+  const undoStock=(entry,sign)=>(entry.stock||[]).forEach(move=>{const item=out.items.find(other=>other.id===Number(move.itemId));if(item)item.qty=round2(Number(item.qty||0)+sign*Number(move.qty||0))});
   const shift=(record,sign)=>record.historicalImport||invoiceLines(record).forEach(line=>{const item=out.items.find(entry=>entry.id===Number(line.itemId));if(item)item.qty=round2(Number(item.qty||0)+sign*Number(line.qty||0))});
   ['invoices','purchases'].forEach(name=>{
     const mine=index(local[name]),there=index(remote[name]);
     base[name].forEach(record=>{if(!mine.has(record.id)&&!there.has(record.id))shift(record,stockEffect(record,name))});
+    // رجعت من سلة المحذوفات على الجهازين: أثرها على المخزون مرة واحدة
+    base.trash.filter(entry=>entry.kind===name&&mine.has(entry.record.id)&&there.has(entry.record.id)&&!out.trash.some(other=>other.id===entry.id)).forEach(entry=>undoStock(entry,1));
   });
+  // حُذفت على جهاز وعُدّلت على الآخر: تبقى، ويُلغى أثر الحذف
+  out.trash.filter(entry=>trashAlive(out,entry)&&!base.trash.some(other=>other.id===entry.id)).forEach(entry=>undoStock(entry,-1));
   // مرتجع جديد على فاتورة حُذفت من الجهاز الآخر: ترجع الفاتورة وأثرها على المخزون
   const invoicesNow=index(out.invoices),invoicesOld=index(base.invoices);
   [...out.invoices].forEach(record=>{
@@ -1998,6 +2011,7 @@ function mergeData(base,local,remote){
     const source=invoicesOld.get(id);invoicesNow.set(id,source);out.invoices.push(source);shift(source,-1);
     notes.push(`فاتورة ${id} رجعت لوجود مرتجع عليها`);
   });
+  out.trash=out.trash.filter(entry=>!trashAlive(out,entry));
   const own=index(local.items);
   out.items.filter(item=>Number(item.qty)<0&&!(Number(own.get(item.id)?.qty)<0)).forEach(item=>notes.push(`كمية ${item.name} أصبحت ${item.qty}، راجع المخزون`));
   return {data:out,notes};
@@ -2006,7 +2020,7 @@ function mergeData(base,local,remote){
    مفتاح الويب التالي معرّف للمشروع وليس سرًا. الحماية من قواعد قاعدة البيانات: لا يقرأ ولا يكتب إلا حساب المالك.
    كل سجل يُحفظ وحده، ورقم النسخة rev يزيد واحدًا مع كل إرسال، والقاعدة ترفض الإرسال المبني على نسخة قديمة. */
 const SERVER={key:'AIzaSyAVPORgCYj8YRZrGYp3QSWohqizaiPXIco',db:'https://marko-6a429-default-rtdb.firebaseio.com'};
-const SERVER_LISTS=['items','contacts','invoices','vouchers','collections','purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit'];
+const SERVER_LISTS=['items','contacts','invoices','vouchers','collections','purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','trash'];
 const SERVER_BACKUP='accounting_server_backup';
 const isServer=()=>getSync()?.kind==='server';
 let serverSession={refresh:'',token:'',until:0};
@@ -2334,8 +2348,10 @@ function initializeCloudBackupStatus(){
   window.addEventListener('hashchange',fromLink);fromLink();
   syncNow();
 }
-function nextId(list){return list.length?Math.max(...list.map(x=>x.id))+1:1}
-function nextItemId(){return Math.max(nextId(db.items),...[...db.invoices,...db.purchases,...db.quotes].flatMap(invoiceLines).map(line=>Number(line.itemId||0)+1))}
+// أرقام الموجود في سلة المحذوفات لا تُعطى لسجل جديد، حتى ترجع بنفس رقمها
+function trashOf(kind){return (db.trash||[]).filter(entry=>entry.kind===kind).map(entry=>entry.record)}
+function nextId(list){const kind=TRASH_KINDS.find(name=>db[name]===list);return Math.max(0,...list.map(x=>x.id),...(kind?trashOf(kind).map(x=>x.id):[]))+1}
+function nextItemId(){return Math.max(nextId(db.items),...[...db.invoices,...db.purchases,...db.quotes,...TRASH_BILLS.flatMap(trashOf)].flatMap(invoiceLines).map(line=>Number(line.itemId||0)+1))}
 function productNumber(item){return item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`}
 function legacyBarcodeForItemId(id){
   const body=`200${String(id).padStart(9,'0')}`.slice(-12);
@@ -2528,8 +2544,8 @@ async function deleteItem(id){
   if([...purchaseDraft,...invoiceDraft,...quoteDraft].some(line=>line.itemId===id))return notify('الصنف موجود في فاتورة لم تُحفظ بعد');
   const waiting=openQuotes().find(quote=>quote.items.some(line=>lineIsItem(line,id)));
   if(waiting)return notify(`الصنف موجود في الفاتورة المبدئية ${quoteNumber(waiting)} ولم تُرحّل بعد`);
-  if(!await ask(`حذف الصنف «${item.name}»؟${item.qty>0?`\nالمتاح منه بالمخزن: ${item.qty}`:''}`))return;
-  db.items=db.items.filter(x=>x.id!==id);save();notify('تم حذف الصنف');
+  if(!await ask(`حذف الصنف «${item.name}»؟${item.qty>0?`\nالمتاح منه بالمخزن: ${item.qty}`:''}${TRASH_NOTE}`))return;
+  toTrash('items',item);db.items=db.items.filter(x=>x.id!==id);save();notify(TRASH_DONE);
 }
 async function deleteContact(id){
   if(adminBlocked())return;
@@ -2537,8 +2553,8 @@ async function deleteContact(id){
   if(db.papers.some(paper=>paperCustomer(paper)?.id===id))return notify('هذا العميل له فواتير ورق محفوظة. احذفها أو انقلها لعميل آخر أولًا.');
   if(contactHasMoves(id))return notify('لا يمكن حذف طرف له فواتير أو سندات مسجلة، لأن حسابه سيضيع');
   if(invoiceDraft.length&&invoiceDraftCustomerId===id||quoteDraft.length&&Number(quoteField('quoteCustomer').value)===id||orderDraft.length&&Number(orderField('orderCustomer').value)===id)return notify('العميل مختار في فاتورة لم تُحفظ بعد');
-  if(!await ask(`حذف «${contact.name}»؟`))return;
-  db.contacts=db.contacts.filter(x=>x.id!==id);save();notify('تم الحذف');
+  if(!await ask(`حذف «${contact.name}»؟${TRASH_NOTE}`))return;
+  toTrash('contacts',contact);db.contacts=db.contacts.filter(x=>x.id!==id);save();notify(TRASH_DONE);
 }
 function updateReturnConditionVisibility(){showReturnFields();renderReturnSourceInvoices();renderInvoiceItemOptions()}
 function showReturnFields(){
@@ -2779,11 +2795,12 @@ async function deleteInvoice(id){
   if(adminBlocked())return;
   const inv=db.invoices.find(x=>x.id===id);if(!inv)return;
   if(inv?.type==='sale'&&db.invoices.some(invoice=>invoice.type==='return'&&Number(invoice.returnSourceInvoiceId)===inv.id))return notify('لا يمكن حذف الفاتورة الأصلية لوجود مرتجعات مرتبطة بها. احذف المرتجعات أولاً.');
-  if(!await ask(`حذف ${inv.type==='sale'?'فاتورة البيع':'المرتجع'} رقم ${id} وإلغاء أثره على المخزون والحساب؟\n${contactName(inv.customerId)} — ${money(Math.abs(inv.total))}${inv.paid?`\nالمدفوع عند البيع: ${money(inv.paid)}`:''}`))return;
+  if(!await ask(`حذف ${inv.type==='sale'?'فاتورة البيع':'المرتجع'} رقم ${id} وإلغاء أثره على المخزون والحساب؟\n${contactName(inv.customerId)} — ${money(Math.abs(inv.total))}${inv.paid?`\nالمدفوع عند البيع: ${money(inv.paid)}`:''}${TRASH_NOTE}`))return;
   // المستوردة لم تخصم من المخزون، فحذفها لا يرجع له شيئًا
-  if(!inv.historicalImport)invoiceLines(inv).forEach(line=>{const item=db.items.find(x=>x.id===line.itemId&&lineIsItem(line,x.id));if(item){if(inv.type==='sale')item.qty+=line.qty;else if(returnRestocks(inv))item.qty-=line.qty}});
+  const stock=[];
+  if(!inv.historicalImport)invoiceLines(inv).forEach(line=>{const item=stockItem(line.itemId);if(!item||!lineIsItem(line,item.id))return;const qty=inv.type==='sale'?line.qty:returnRestocks(inv)?-line.qty:0;if(qty){item.qty+=qty;stock.push({itemId:item.id,qty})}});
   const quote=db.quotes.find(entry=>Number(entry.postedInvoiceId)===id);if(quote)quote.postedInvoiceId=0;
-  db.invoices=db.invoices.filter(x=>x.id!==id);save();notify(quote?`تم الحذف، ورجعت الفاتورة المبدئية ${quoteNumber(quote)} في انتظار الترحيل`:'تم الحذف');
+  toTrash('invoices',inv,{...(stock.length?{stock}:{}),...(quote?{quoteId:quote.id}:{})});db.invoices=db.invoices.filter(x=>x.id!==id);save();notify(quote?`تم الحذف إلى سلة المحذوفات، ورجعت الفاتورة المبدئية ${quoteNumber(quote)} في انتظار الترحيل`:TRASH_DONE);
 }
 
 function addVoucher(){
@@ -2800,8 +2817,9 @@ function addVoucher(){
 }
 async function deleteVoucher(id){
   if(adminBlocked())return;
-  if(!await ask(`حذف السند رقم ${id}؟`))return;
-  db.vouchers=db.vouchers.filter(x=>x.id!==id);save();notify('تم حذف السند');
+  const voucher=db.vouchers.find(x=>x.id===id);if(!voucher)return;
+  if(!await ask(`حذف السند رقم ${id}؟\n${contactName(voucher.contactId)} — ${money(voucher.amount)}${TRASH_NOTE}`))return;
+  toTrash('vouchers',voucher);db.vouchers=db.vouchers.filter(x=>x.id!==id);save();notify(TRASH_DONE);
 }
 // نفس ترتيب كشف الحساب، حتى يتطابقا بعد تعديل التاريخ
 function customerBalanceBeforeInvoice(invoice){
@@ -3664,17 +3682,19 @@ async function deletePurchase(id){
     const item=db.items.find(i=>i.id===Number(itemId));
     if(item&&item.qty<qty)return notify(`لا يمكن حذف الفاتورة: بيع جزء من «${item.name}»، والمتاح ${item.qty} من ${qty}.`);
   }
-  if(!await ask(`حذف فاتورة الشراء رقم ${id} وخصم كمياتها من المخزون؟`))return;
+  if(!await ask(`حذف فاتورة الشراء رقم ${id} وخصم كمياتها من المخزون؟${TRASH_NOTE}`))return;
+  const stock=[],values=[];
   [...purchase.items].reverse().forEach(line=>{
-    const item=db.items.find(i=>i.id===line.itemId);if(!item)return;
-    item.qty-=line.qty;
+    const item=stockItem(line.itemId);if(!item)return;
+    const was=[item.cost,item.price];item.qty-=line.qty;stock.push({itemId:item.id,qty:-line.qty});
     // لا نسترجع التكلفة أو السعر إلا إذا لم يتغيرا بعد هذه الفاتورة
     if(item.cost===line.newCost)item.cost=line.prevCost;
     if(line.newPrice&&item.price===line.newPrice)item.price=line.prevPrice;
+    values.unshift({line:purchase.items.indexOf(line),cost:[was[0],item.cost],price:[was[1],item.price]});
   });
-  db.purchases=db.purchases.filter(p=>p.id!==id);
+  toTrash('purchases',purchase,{stock,values});db.purchases=db.purchases.filter(p=>p.id!==id);
   save();
-  notify(`تم حذف فاتورة الشراء رقم ${id}`);
+  notify(TRASH_DONE);
 }
 function purchaseStatus(purchase){
   const left=purchaseRemaining(purchase);
@@ -4193,8 +4213,8 @@ async function deleteQuote(id){
   const quote=db.quotes.find(entry=>entry.id===id);if(!quote)return;
   if(quoteEditing===id)return notify('الفاتورة مفتوحة للتعديل الآن. احفظها أو ألغِ التعديل أولًا.');
   const invoice=quoteInvoice(quote);
-  if(!await ask(`حذف الفاتورة المبدئية ${quoteNumber(quote)}؟\n${contactName(quote.customerId)} — ${money(quote.total)}\n${invoice?`فاتورة البيع رقم ${invoice.id} ستبقى كما هي.`:'لن يتغير المخزون ولا حساب العميل.'}`))return;
-  db.quotes=db.quotes.filter(entry=>entry.id!==id);closeModal('quoteModal');save();notify('تم حذف الفاتورة المبدئية');
+  if(!await ask(`حذف الفاتورة المبدئية ${quoteNumber(quote)}؟\n${contactName(quote.customerId)} — ${money(quote.total)}\n${invoice?`فاتورة البيع رقم ${invoice.id} ستبقى كما هي.`:'لن يتغير المخزون ولا حساب العميل.'}${TRASH_NOTE}`))return;
+  toTrash('quotes',quote);db.quotes=db.quotes.filter(entry=>entry.id!==id);closeModal('quoteModal');save();notify(TRASH_DONE);
 }
 function renderQuoteList(){
   const query=normalizeSearch(quoteField('quoteSearch').value),state=quoteField('quoteState').value,waiting=openQuotes();
@@ -4473,8 +4493,8 @@ async function deleteOrder(id){
   const order=db.orders.find(entry=>entry.id===id);if(!order)return;
   if(orderEditing===id)return notify('الطلبية مفتوحة للتعديل الآن. احفظها أو ألغِ التعديل أولًا.');
   if(db.transit.some(t=>t.orderId===id))return notify('تم شراء أصناف من هذه الطلبية. أرجعها أولًا من صفحة «بالطريق».');
-  if(!await ask(`حذف الطلبية ${orderNumber(order)}؟\n${orderWho(order)}`))return;
-  db.orders=db.orders.filter(entry=>entry.id!==id);save();notify('تم حذف الطلبية');
+  if(!await ask(`حذف الطلبية ${orderNumber(order)}؟\n${orderWho(order)}${TRASH_NOTE}`))return;
+  toTrash('orders',order);db.orders=db.orders.filter(entry=>entry.id!==id);save();notify(TRASH_DONE);
 }
 function renderToBuy(rows=orderRows()){
   const query=normalizeSearch(orderField('buySearch').value),who=orderField('buyWho').value,open=rows.filter(row=>row.left>0);
@@ -4662,14 +4682,122 @@ function renderAdmin(){
   adminField('adminChangeTitle').textContent=first?'حدد كلمة سر للضبط':'تغيير كلمة سر الضبط';
   adminField('adminSetupHint').textContent=first?'لن يقدر أحد على الحذف أو استبدال البيانات بدونها. احفظها في مكان آمن.':'اكتب كلمة السر الجديدة مرتين.';
   show('adminBackupButton',isServer());show('adminUnlinkButton',Boolean(getSync()));
-  renderSettings();renderAdminList();renderCopyBox();
+  renderSettings();renderAdminList();renderTrash();renderCopyBox();
 }
 function openAdminBackups(){openSyncModal();const box=adminField('serverBackups').parentElement;if(box.open)showBackups();else box.open=true}
+/* ===== سلة المحذوفات =====
+   كل حذف ينقل السجل كما هو إلى db.trash ومعه أثر الحذف:
+   stock ما تغيّر في كميات الأصناف، values تكلفة وسعر كل صنف قبل الحذف وبعده، quoteId الفاتورة المبدئية المرتبطة.
+   الإرجاع يعكس نفس الأثر. رقم السجل في السلة ثابت حتى لا يتكرر لو حُذف نفس الشيء على جهازين. */
+function toTrash(kind,record,effect={}){
+  const text=`${record.createdAt||''}${record.name||''}${record.itemNumber||''}`;let hash=0;for(const char of text)hash=(hash*31+char.codePointAt(0))>>>0;
+  db.trash.push({id:`${kind}-${record.id}-${hash.toString(36)}`,at:new Date().toISOString(),kind,record,...effect});
+}
+function trashAlive(data,{kind,record}){return (data[kind]||[]).some(other=>other.id===record.id&&(other.createdAt||other.name)===(record.createdAt||record.name))}
+function stockItem(id){return db.items.find(item=>item.id===Number(id))||trashOf('items').find(item=>item.id===Number(id))}
+function trashParty(record){return Number(record.customerId||record.supplierId||record.contactId)||0}
+function trashHolds(contactId){return db.trash.some(({record})=>trashParty(record)===contactId)}
+function trashText({kind,record:r}){
+  const party=()=>{const id=trashParty(r);return id?(db.contacts.find(c=>c.id===id)||trashOf('contacts').find(c=>c.id===id))?.name||r.name||'غير محدد':r.name||''},bill=()=>invoiceItemNames(r);
+  const [title,sub,amount]=({
+    items:()=>[`الصنف: ${r.name}`,`رقم ${productNumber(r)}، الكمية ${r.qty}`,r.price],
+    contacts:()=>[`${r.type==='supplier'?'المورد':'العميل'}: ${r.name}`,r.phone||''],
+    invoices:()=>[`${r.type==='sale'?'فاتورة بيع':'مرتجع'} رقم ${r.id} — ${party()}`,`${docDate(r)}، ${bill()}`,Math.abs(r.total)],
+    purchases:()=>[`فاتورة شراء رقم ${r.id} — ${party()}`,`${docDate(r)}، ${bill()}`,r.total],
+    vouchers:()=>[`${r.opening?'رصيد سابق':r.type==='receipt'?'سند قبض':'سند صرف'} رقم ${r.id} — ${party()}`,`${docDate(r)}${r.note?`، ${r.note}`:''}`,r.amount],
+    collections:()=>[`تحصيل رقم ${r.id} — ${party()}`,docDate(r),r.amount],
+    expenses:()=>[`مصروف: ${r.category}`,`${docDate(r)}${r.note?`، ${r.note}`:''}`,r.amount],
+    cashMoves:()=>[r.type==='in'?'إضافة للخزنة':'سحب من الخزنة',`${docDate(r)}${r.note?`، ${r.note}`:''}`,r.amount],
+    quotes:()=>[`فاتورة مبدئية ${quoteNumber(r)} — ${party()}`,`${docDate(r)}، ${bill()}`,r.total],
+    orders:()=>[`طلبية ${orderNumber(r)} — ${party()||'طلبية لي'}`,`${docDate(r)}، ${bill()}`],
+    papers:()=>[`فاتورة ورق — ${party()}`,`${docDate(r)}${r.number?`، رقم ${r.number}`:''}`,r.total]
+  })[kind]();
+  return {title,sub,value:amount?money(amount):''};
+}
+function renderTrash(){
+  if(!adminReady){adminField('trashList').innerHTML='';return}
+  const query=normalizeSearch(adminField('trashSearch').value),all=db.trash.map(entry=>({entry,...trashText(entry)})).sort((a,b)=>b.entry.at.localeCompare(a.entry.at)),found=all.filter(row=>normalizeSearch(`${row.title} ${row.sub} ${row.value}`).includes(query));
+  adminField('trashEmpty').style.display=adminField('trashSearchField').style.display=all.length?'':'none';
+  adminField('trashList').innerHTML=found.length?found.slice(0,40).map(({entry,title,sub,value})=>`<div class="quote-row"><div class="quote-info"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(sub)}</small><small>حُذف ${docDate({dateKey:localDateKey(new Date(entry.at))})} ${docTime({createdAt:entry.at})}</small></div>${value?`<strong class="quote-total">${value}</strong>`:''}<div class="actions"><button type="button" class="btn btn-success btn-sm" data-back="${escapeHtml(entry.id)}">إرجاع</button><button type="button" class="btn btn-danger btn-sm" data-purge="${escapeHtml(entry.id)}">حذف نهائي</button></div></div>`).join('')+(found.length>40?`<p class="hint" style="margin:12px 0 0">يظهر أول 40 من ${found.length}. اكتب في البحث للوصول للباقي.</p>`:''):`<div class="empty">${all.length?'لا توجد نتائج مطابقة':'السلة فارغة'}</div>`;
+}
+adminField('trashList').addEventListener('click',event=>{const {back,purge}=event.target.dataset;if(back)restoreTrash(back);else if(purge)purgeTrash(purge)});
+// ما يمنع الإرجاع، أو نص فارغ
+function restoreProblem({kind,record}){
+  const party=trashParty(record);
+  if(party&&!db.contacts.some(c=>c.id===party)&&!trashOf('contacts').some(c=>c.id===party))return 'لا يمكن الإرجاع: صاحب هذه الحركة حُذف نهائيًا';
+  if(kind==='items')for(const code of [productNumber(record),record.number2,record.code,...(record.altCodes||[])].filter(Boolean)){const owner=codeOwner(code,record);if(owner)return `لا يمكن الإرجاع: الرقم ${code} مستخدم الآن للصنف «${owner.name}». غيّر رقمه أولًا.`}
+  if(kind==='vouchers'&&record.opening==='balance'&&openingOf(record.contactId))return 'لا يمكن الإرجاع: يوجد رصيد سابق آخر لنفس الاسم. احذفه أولًا.';
+  if(kind==='invoices'&&record.type==='return'&&record.returnSourceInvoiceId){
+    const id=Number(record.returnSourceInvoiceId);
+    if(!db.invoices.some(i=>i.id===id))return trashOf('invoices').some(i=>i.id===id)?`أرجع فاتورة البيع رقم ${id} أولًا، لأن المرتجع عليها`:`لا يمكن الإرجاع: فاتورة البيع رقم ${id} حُذفت نهائيًا`;
+    const line=invoiceLines(record).find(entry=>returnableQuantity(id,entry.itemId)<Number(entry.qty||0));
+    if(line)return `لا يمكن الإرجاع: «${line.itemName}» سُجّل له مرتجع آخر على نفس الفاتورة`;
+  }
+  return '';
+}
+function freeTransit(record){
+  const left=new Map(transitRows().map(row=>[row.record.id,row.left]));let lost=false;
+  record.items.forEach(line=>{if(!line.transit)return;line.transit=line.transit.filter(part=>{const has=left.get(part.transitId)||0;if(has<part.qty)return !(lost=true);left.set(part.transitId,round2(has-part.qty));return true})});
+  return lost;
+}
+async function restoreTrash(id){
+  if(adminBlocked())return;
+  const find=()=>db.trash.find(entry=>entry.id===id);if(!find())return;
+  let problem=restoreProblem(find());if(problem)return notify(problem);
+  const warnings=[],{kind,record,stock=[],quoteId}=find(),change=new Map();
+  stock.forEach(move=>change.set(move.itemId,(change.get(move.itemId)||0)-move.qty));
+  change.forEach((qty,itemId)=>{const item=stockItem(itemId);if(item&&qty<0&&item.qty+qty<0)warnings.push(`المتاح من «${item.name}» الآن ${item.qty}، وسيصبح ${round2(item.qty+qty)}.`)});
+  const linked=quoteId&&db.quotes.find(entry=>entry.id===quoteId);
+  if(linked&&quoteInvoice(linked))warnings.push(`الفاتورة المبدئية ${quoteNumber(linked)} رُحّلت من جديد لفاتورة رقم ${linked.postedInvoiceId}، فقد يتكرر البيع.`);
+  if(kind==='purchases'&&freeTransit(structuredClone(record)))warnings.push('بضاعة هذه الفاتورة لم تعد في «بالطريق»، فسترجع الفاتورة بدون ربطها بالطلبية.');
+  if(warnings.length&&!await ask(`انتبه قبل الإرجاع:\n${warnings.join('\n')}\nهل تريد الإرجاع؟`))return;
+  // المزامنة قد تغيّر البيانات أثناء السؤال
+  const entry=find();if(!entry)return;problem=restoreProblem(entry);if(problem)return notify(problem);
+  const said=putBack(entry);save();notify(`تم الإرجاع: ${said}`);
+}
+function putBack(entry){
+  const {kind,record,values=[]}=entry,list=db[kind],party=trashParty(record);let said=trashText(entry).title;
+  db.trash=db.trash.filter(other=>other!==entry);
+  const owner=party&&!db.contacts.some(c=>c.id===party)&&db.trash.find(other=>other.kind==='contacts'&&other.record.id===party);
+  if(owner){putBack(owner);said+=`، ومعها ${owner.record.name}`}
+  if(kind==='purchases')freeTransit(record);
+  values.forEach(({line:place,cost,price})=>{
+    const line=record.items[place],item=line&&stockItem(line.itemId);if(!item)return;
+    // التكلفة رجعت كما كانت لو لم تتغير بعد الحذف، وإلا تدخل الفاتورة في المتوسط الحالي
+    if(cost[0]!==cost[1]){
+      if(item.cost===cost[1])item.cost=cost[0];
+      else{const qty=Math.max(0,Number(item.qty||0));line.prevCost=Number(item.cost||0);item.cost=line.newCost=Math.round((qty*line.prevCost+line.qty*line.price)/(qty+line.qty)*10000)/10000}
+    }
+    if(price[0]!==price[1]&&item.price===price[1])item.price=price[0];
+  });
+  (entry.stock||[]).forEach(move=>{const item=stockItem(move.itemId);if(item)item.qty=round2(Number(item.qty||0)-move.qty)});
+  const quote=entry.quoteId&&[...db.quotes,...trashOf('quotes')].find(other=>other.id===entry.quoteId);
+  if(list.some(other=>other.id===record.id)&&Number.isFinite(record.id)){record.id=nextId(list);said+=`، برقم جديد ${record.id}`}
+  if(quote&&!quoteInvoice(quote))quote.postedInvoiceId=record.id;
+  const place=Number.isFinite(record.id)?list.findIndex(other=>other.id>record.id):-1;place<0?list.push(record):list.splice(place,0,record);
+  return said;
+}
+function dropPhotos(entries){
+  entries.filter(entry=>entry.kind==='papers').flatMap(entry=>entry.record.photos||[]).forEach(photo=>{photoStore('photos','readwrite',store=>store.delete(photo)).catch(()=>{});URL.revokeObjectURL(photoUrls.get(photo));photoUrls.delete(photo)});
+}
+async function purgeTrash(id){
+  if(adminBlocked())return;
+  const entry=db.trash.find(other=>other.id===id);if(!entry)return;
+  if(entry.kind==='contacts'&&trashHolds(entry.record.id))return notify(`«${entry.record.name}» له حركات في السلة. أرجعها أو احذفها نهائيًا أولًا.`);
+  if(!await ask(`حذف نهائي: ${trashText(entry).title}؟\nلن تقدر على إرجاعه بعد ذلك.`))return;
+  db.trash=db.trash.filter(other=>other.id!==id);dropPhotos([entry]);save();notify('تم الحذف النهائي');
+}
+async function emptyTrash(){
+  if(adminBlocked()||!db.trash.length)return;
+  const gone=[...db.trash],ids=new Set(gone.map(entry=>entry.id));
+  if(!await ask(`حذف نهائي لكل ما في السلة؟ العدد: ${gone.length}\nلن تقدر على إرجاع أي شيء منها بعد ذلك.`))return;
+  db.trash=db.trash.filter(entry=>!ids.has(entry.id));dropPhotos(gone);save();notify('تم تفريغ السلة');
+}
 async function deleteCollection(id){
   if(adminBlocked())return;
   const entry=db.collections.find(c=>c.id===id);if(!entry)return;
-  if(!await ask(`حذف تحصيل ${money(entry.amount)} من «${contactName(entry.customerId)}»؟\nسيرجع المبلغ على حساب العميل${entry.channel==='bank'?'.':' ويخرج من الخزنة.'}`))return;
-  db.collections=db.collections.filter(c=>c.id!==id);save();notify('تم حذف التحصيل');
+  if(!await ask(`حذف تحصيل ${money(entry.amount)} من «${contactName(entry.customerId)}»؟\nسيرجع المبلغ على حساب العميل${entry.channel==='bank'?'.':' ويخرج من الخزنة.'}${TRASH_NOTE}`))return;
+  toTrash('collections',entry);db.collections=db.collections.filter(c=>c.id!==id);save();notify(TRASH_DONE);
 }
 adminField('adminKind').innerHTML=Object.entries(ADMIN_LISTS).map(([key,[label]])=>`<option value="${key}">${label}</option>`).join('');
 ['pointerdown','keydown'].forEach(name=>document.addEventListener(name,()=>{adminTouch=Date.now()},true));
@@ -5460,8 +5588,8 @@ function addExpense(){
 async function deleteExpense(id){
   if(adminBlocked())return;
   const expense=db.expenses.find(e=>e.id===id);if(!expense)return;
-  if(!await ask(`حذف مصروف «${expense.category}» بمبلغ ${money(expense.amount)}؟`))return;
-  db.expenses=db.expenses.filter(e=>e.id!==id);save();notify('تم حذف المصروف');
+  if(!await ask(`حذف مصروف «${expense.category}» بمبلغ ${money(expense.amount)}؟${TRASH_NOTE}`))return;
+  toTrash('expenses',expense);db.expenses=db.expenses.filter(e=>e.id!==id);save();notify(TRASH_DONE);
 }
 function expensesIn(from,to){return db.expenses.filter(e=>(!from||e.dateKey>=from)&&(!to||e.dateKey<=to))}
 function groupExpenses(expenses){
@@ -5536,8 +5664,9 @@ function addCashMove(){
 }
 async function deleteCashMove(id){
   if(adminBlocked())return;
-  if(!await ask('حذف حركة الخزنة؟'))return;
-  db.cashMoves=db.cashMoves.filter(m=>m.id!==id);save();notify('تم الحذف');
+  const move=db.cashMoves.find(m=>m.id===id);if(!move)return;
+  if(!await ask(`حذف حركة الخزنة بمبلغ ${money(move.amount)}؟${TRASH_NOTE}`))return;
+  toTrash('cashMoves',move);db.cashMoves=db.cashMoves.filter(m=>m.id!==id);save();notify(TRASH_DONE);
 }
 function differenceText(value){return value===0?'<span class="badge cash">مطابق</span>':value<0?`<strong class="short">عجز ${money(-value)}</strong>`:`<strong class="over">زيادة ${money(value)}</strong>`}
 function renderCashDifference(){
@@ -5584,7 +5713,7 @@ function printCash(){
 function ask(message){
   const box=document.getElementById('askDialog'),danger=/^حذف/.test(message),ok=document.getElementById('askOk');
   document.getElementById('askText').textContent=message;
-  ok.textContent=danger?'نعم، احذف':'متابعة';
+  ok.textContent=/^حذف نهائي/.test(message)?'نعم، احذف نهائيًا':danger?'نعم، احذف':'متابعة';
   ok.className='btn '+(danger?'btn-danger':'btn-primary');
   return new Promise(resolve=>{
     box.returnValue='';
@@ -6826,7 +6955,7 @@ async function undoAccounts(){
   if(!await ask(`إلغاء آخر استيراد حسابات بتاريخ ${docDate({dateKey:localDateKey(new Date(importId))})}؟\nأرصدة: ${vouchers.length}، دفعات: ${pays.length}`))return;
   db.vouchers=db.vouchers.filter(record=>!mine(record));db.collections=db.collections.filter(record=>!mine(record));
   vouchers.forEach(({replaced})=>{if(replaced)db.vouchers.push({...replaced,id:nextId(db.vouchers)})});
-  db.contacts=db.contacts.filter(contact=>!mine(contact)||contactHasMoves(contact.id)||db.papers.some(p=>paperCustomer(p)?.id===contact.id));
+  db.contacts=db.contacts.filter(contact=>!mine(contact)||contactHasMoves(contact.id)||trashHolds(contact.id)||db.papers.some(p=>paperCustomer(p)?.id===contact.id));
   save();showAccountsTools();notify('تم إلغاء آخر استيراد حسابات');
 }
 /* ===== نماذج الاستيراد الفاضية =====
