@@ -806,7 +806,146 @@
   </div>
 </div>
 
+<dialog id="vaultScreen" style="max-width:420px;padding:26px;text-align:center;border-radius:14px;font-family:'Segoe UI',Tahoma,Arial,sans-serif"><strong id="vaultTitle" style="display:block;font-size:19px"></strong><p id="vaultText" style="margin:10px 0 0"></p><button type="button" class="btn btn-primary" id="vaultButton" style="margin-top:16px" hidden></button></dialog>
 <script>
+/* ===== مخزن البيانات =====
+   البيانات في IndexedDB لأن مساحة localStorage حوالي 5 مليون حرف فقط. القراءة من الذاكرة، والكتابة تُرسل للقرص فورًا.
+   كل كتابة تحفظ المفاتيح المتغيرة معًا أو لا تحفظ شيئًا. صفحة واحدة فقط تكتب: رمز owner داخل المخزن يمنع أي صفحة قديمة. */
+var installEarly=null;addEventListener('beforeinstallprompt',event=>{event.preventDefault();installEarly=event});
+const VAULT_KEYS=['accounting_sync_config','accounting_sync_meta','accounting_sync_base','accounting_sync_pending','accounting_system_v2'],VAULT_FLAG='accounting_data_moved';
+const vault=(()=>{
+  const token=`${Date.now()}-${Math.random().toString(36).slice(2)}`,mem=new Map(),dirty=new Set(),channel='BroadcastChannel' in window?new BroadcastChannel('accounting_data'):null;
+  const main='accounting_system_v2',before='before_move';
+  let base=null,legacy=false,running=false,idle=[],retry=0,onSeen=null,onLeft=null,claimed=false;
+  const api={closed:false,failed:null,stray:null,get waiting(){return !legacy&&(running||dirty.size>0)}};
+  const timed=(promise,ms)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),ms))]);
+  function openBase(){
+    return new Promise((resolve,reject)=>{
+      const request=indexedDB.open('accounting_data',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('data');
+      request.onsuccess=()=>{base=request.result;base.onclose=()=>{base=null};base.onversionchange=()=>{base?.close();base=null};resolve(base)};
+      request.onerror=()=>reject(request.error);
+    });
+  }
+  function change(run,mode='readwrite'){
+    return new Promise((resolve,reject)=>{
+      let box,out;try{box=base.transaction('data',mode,{durability:'strict'})}catch(error){base=null;return reject(error)}
+      box.oncomplete=()=>resolve(out?.value);box.onabort=box.onerror=()=>reject(out?.error||box.error||new Error('storage'));
+      out=run(box.objectStore('data'),box);
+    });
+  }
+  const read=()=>change(store=>{const out={value:new Map()},keys=store.getAllKeys(),values=store.getAll();values.onsuccess=()=>keys.result.forEach((key,index)=>out.value.set(key,values.result[index]));return out},'readonly');
+  function screen(title,text,button='',run=null){
+    const box=document.getElementById('vaultScreen'),action=document.getElementById('vaultButton');
+    document.getElementById('vaultTitle').textContent=title;document.getElementById('vaultText').textContent=text;
+    action.hidden=!button;action.textContent=button;action.onclick=run;box.oncancel=event=>event.preventDefault();box.onclose=()=>{if(box.dataset.on)box.showModal()};
+    box.dataset.on='1';if(!box.open)box.showModal();
+  }
+  function hide(){const box=document.getElementById('vaultScreen');delete box.dataset.on;box.close()}
+  function close(){
+    if(api.closed)return;api.closed=true;dirty.clear();
+    screen('البرنامج مفتوح في صفحة أخرى','بياناتك محفوظة. أكمل من الصفحة الأخرى، أو ارجع لهذه الصفحة.','ارجع هنا',()=>location.reload());
+  }
+  async function write(){
+    if(running||api.closed||!dirty.size)return;
+    running=true;clearTimeout(retry);
+    const keys=[...dirty],values=keys.map(key=>mem.get(key));dirty.clear();
+    try{
+      if(!base)await timed(openBase(),8000);
+      await change((store,box)=>{
+        const out={},owner=store.get('owner');
+        owner.onsuccess=()=>{
+          if(owner.result!==token){out.error=new Error('owner');return box.abort()}
+          keys.forEach((key,index)=>values[index]===undefined?store.delete(key):store.put(values[index],key));box.commit?.();
+        };
+        return out;
+      });
+    }catch(error){
+      if(error.message==='owner')close();
+      else{keys.forEach(key=>dirty.add(key));retry=setTimeout(write,5000);api.failed?.()}
+      running=false;idle.splice(0).forEach(done=>done(false));return;
+    }
+    running=false;if(dirty.size)return write();
+    idle.splice(0).forEach(done=>done(true));
+  }
+  if(channel)channel.onmessage=({data})=>{
+    if(data==='who'&&claimed&&!api.closed)channel.postMessage('here');
+    else if(data==='here')onSeen?.();
+    else if(data==='leave'&&claimed&&!api.closed)api.flush().then(()=>{close();channel.postMessage('left')});
+    else if(data==='left')onLeft?.();
+    else if(data==='claimed'&&claimed)close();
+  };
+  const wait=(set,ms)=>new Promise(resolve=>{const timer=setTimeout(()=>{set(null);resolve(false)},ms);set(()=>{clearTimeout(timer);set(null);resolve(true)})});
+  async function onlyPage(){
+    if(!channel)return;
+    channel.postMessage('who');if(!await wait(value=>onSeen=value,200))return;
+    await new Promise(resolve=>screen('البرنامج مفتوح في صفحة أخرى','يعمل في صفحة واحدة حتى لا تتعارض البيانات. لو كتبت فاتورة هناك ولم تحفظها، احفظها أولًا.','افتحه هنا',resolve));
+    hide();channel.postMessage('leave');await wait(value=>onLeft=value,2000);
+  }
+  const oldValues=()=>VAULT_KEYS.map(key=>[key,localStorage.getItem(key)]).filter(([,value])=>value!==null);
+  const dropOld=()=>VAULT_KEYS.forEach(key=>localStorage.removeItem(key));
+  // النقل مرة واحدة: كتابة في معاملة واحدة، ثم قراءة ومطابقة، ثم حذف القديم
+  async function open(){
+    try{await timed(openBase(),8000);if(localStorage.getItem(VAULT_FLAG)!=='1')await change(store=>{store.get('owner');return {}},'readonly')}
+    catch(error){
+      if(localStorage.getItem(VAULT_FLAG)==='1')return screen('تعذر فتح البيانات','بياناتك لم تُحذف. أغلق المتصفح وافتحه مرة أخرى، ثم اضغط إعادة المحاولة.','إعادة المحاولة',()=>location.reload()),false;
+      legacy=true;return true;
+    }
+    await onlyPage();
+    await change(store=>{store.put(token,'owner');return {}});claimed=true;channel?.postMessage('claimed');
+    let saved=await read();const old=oldValues();
+    if(!saved.get('moved'))try{
+      if(old.length){
+        await change(store=>{
+          VAULT_KEYS.forEach(key=>store.delete(key));old.forEach(([key,value])=>store.put(value,key));
+          const data=old.find(([key])=>key===main);if(data)store.put(data[1],before);
+          return {};
+        });
+        saved=await read();if(!old.every(([key,value])=>saved.get(key)===value))throw new Error('verify');
+      }
+      await change(store=>{store.put(1,'moved');return {}});dropOld();
+    }catch(error){
+      // النقل لم يكتمل: القديم كما هو، ويستمر العمل عليه حتى المحاولة القادمة
+      if(old.length){legacy=true;return true}throw error;
+    }else if(old.length){
+      // نسخة قديمة من البرنامج كانت مفتوحة وكتبت في المكان القديم بعد النقل
+      const data=old.find(([key])=>key===main)?.[1];
+      if(data&&data!==saved.get(before)&&data!==saved.get(main))api.stray={data,before:saved.get(before)||null};else dropOld();
+    }
+    localStorage.setItem(VAULT_FLAG,'1');
+    VAULT_KEYS.forEach(key=>{if(saved.has(key))mem.set(key,saved.get(key))});
+    return true;
+  }
+  return Object.assign(api,{
+    getItem:key=>legacy?localStorage.getItem(key):mem.get(key)??null,
+    setItem(key,value){if(legacy)return localStorage.setItem(key,value);api.setMany({[key]:value})},
+    removeItem(key){if(legacy)return localStorage.removeItem(key);api.setMany({[key]:null})},
+    setMany(values){
+      if(legacy){
+        const old=Object.keys(values).map(key=>[key,localStorage.getItem(key)]),put=([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value);
+        try{Object.entries(values).forEach(put)}catch(error){old.forEach(([key])=>localStorage.removeItem(key));old.forEach(put);throw error}
+        return;
+      }
+      if(api.closed)return;
+      Object.entries(values).forEach(([key,value])=>{const next=value===null?undefined:String(value);if(mem.get(key)===next)return;next===undefined?mem.delete(key):mem.set(key,next);dirty.add(key)});
+      write();
+    },
+    flush:()=>legacy||(!running&&!dirty.size)?Promise.resolve(true):new Promise(resolve=>{idle.push(resolve);write()}),
+    async check(){if(legacy||api.closed||!base)return;try{const now=await read();if(now.get('owner')!==token)close()}catch(error){}},
+    beforeMove:async()=>(await read()).get(before),dropOld,open,screen
+  });
+})();
+var appReady=(async()=>{
+  const slow=setTimeout(()=>vault.screen('جارٍ فتح بياناتك...',''),700);let opened;
+  try{opened=await vault.open()}
+  catch(error){clearTimeout(slow);vault.screen('تعذر فتح البيانات','بياناتك لم تُحذف. جرّب مرة أخرى.','إعادة المحاولة',()=>location.reload());return new Promise(()=>{})}
+  clearTimeout(slow);if(!opened)return new Promise(()=>{});
+  const box=document.getElementById('vaultScreen');delete box.dataset.on;if(box.open)box.close();
+  if(document.readyState==='loading')await new Promise(resolve=>addEventListener('DOMContentLoaded',resolve,{once:true}));
+  const app=document.createElement('script');app.textContent=document.getElementById('appCode').textContent;document.body.append(app);
+})();
+</script>
+<script type="text/plain" id="appCode">
 const DB='accounting_system_v2';
 const seed={items:[{id:1,name:'فلتر زيت',code:'FLT-001',qty:20,cost:15,price:25},{id:2,name:'زيت محرك',code:'OIL-001',qty:12,cost:40,price:65}],contacts:[{id:1,name:'عميل نقدي',type:'customer',phone:'',address:''},{id:2,name:'شركة النور للقطع',type:'supplier',phone:'',address:''}],invoices:[],vouchers:[],collections:[],purchases:[]};
 let db=load();
@@ -819,13 +958,13 @@ let invoiceDraftReturnSourceId=null;
 let manualReturnSourceId=null;
 function load(){
   let data;
-  try{data=JSON.parse(localStorage.getItem(DB))||structuredClone(seed)}catch(e){data=structuredClone(seed)}
+  try{data=JSON.parse(vault.getItem(DB))||structuredClone(seed)}catch(e){data=structuredClone(seed)}
   data.items=(data.items||[]).map(item=>({...item,itemNumber:item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`,code:!item.code||item.code===legacyBarcodeForItemId(item.id)?barcodeForItemId(item.id):item.code}));
   return completeDb(data);
 }
 function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
 function save(){
-  try{localStorage.setItem(DB,JSON.stringify(db))}
+  try{vault.setItem(DB,JSON.stringify(db))}
   catch(error){notify('تعذر حفظ البيانات: مساحة التخزين في المتصفح ممتلئة أو غير متاحة. صدّر نسخة Excel الآن قبل إغلاق الصفحة.')}
   typedSinceSave=false;renderAll();queueSync();
 }
@@ -979,7 +1118,7 @@ function exportReportExcel(year=''){
   notify('تم تصدير التقرير بصيغة Excel.');
 }
 function ensureExcelBackupData(){
-  localStorage.setItem(DB,JSON.stringify(db));
+  vault.setItem(DB,JSON.stringify(db));
   localStorage.setItem(LAST_EXPORT,localDateKey());
   renderBackupNotice();
 }
@@ -1353,7 +1492,7 @@ async function importExcelData(){
   notify(`لم يتم العثور على ${expected} صالحة داخل الملف. تأكد من وجود صف عناوين واضح واختيار نوع الاستيراد الصحيح.`);
 }
 /* ===== صور الفواتير المكتوبة على الورق =====
-   بيانات الفاتورة في db.papers، والصور نفسها في IndexedDB لأن مساحة localStorage صغيرة.
+   بيانات الفاتورة في db.papers، والصور نفسها في IndexedDB في مخزن مستقل.
    هي أرشيف للرجوع فقط: لا تغيّر المخزون ولا الحسابات. */
 let photoDbOpening=null;
 function photoDb(){
@@ -1574,7 +1713,8 @@ function applyUpdate(){
     openUpdate();
   });
 }
-function openUpdate(){
+async function openUpdate(){
+  if(!await vault.flush())return;
   sessionStorage.setItem(UPDATE_TRIED,`${updateReady}|${Date.now()}`);
   sessionStorage.setItem(UPDATE_PAGE,document.querySelector('.page.active')?.id||'');
   location.replace(`${location.pathname}?v=${Date.now()}`);
@@ -1589,11 +1729,11 @@ async function moveToSite(){
   if(!sameData(db,readStored(SYNC_BASE)))return notify('المزامنة لم تكتمل. جرّب مرة أخرى.');
   const left=await waitingPhotos();
   if(left&&!await ask(`يوجد ${left} صورة فاتورة ورق على هذا الملف فقط ولم تصل للمزامنة. حدّث كود المزامنة أولًا حتى تنتقل.\nهل تريد المتابعة بدونها؟ ستبقى الصور في هذا الملف.`))return;
-  location.href=isServer()?APP_PAGE:deviceLink();
+  await vault.flush();location.href=isServer()?APP_PAGE:deviceLink();
 }
 /* ===== تثبيت البرنامج كتطبيق =====
    المتصفح يثبّت نفس الصفحة بأيقونة وشاشة كاملة، فتبقى البيانات والتحديث التلقائي كما هي. */
-var installPrompt=null;
+var installPrompt=installEarly;
 const INSTALL_OFF='accounting_install_off';
 const isInstalled=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 function renderInstall(){
@@ -1618,7 +1758,7 @@ window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();ins
 window.addEventListener('appinstalled',()=>{installPrompt=null;renderInstall();notify('تم تثبيت البرنامج. افتحه من الأيقونة الجديدة.')});
 function startUpdates(){
   renderInstall();if(startPage()!=='dashboard')goPage(startPage());
-  if(!getSync()&&!localStorage.getItem(DB))openSyncModal();
+  if(!getSync()&&!vault.getItem(DB))openSyncModal();
   if(location.protocol==='file:')return updateBar('هذه نسخة محفوظة على الجهاز ولا تتحدّث وحدها.','انقلني للنسخة التي تتحدّث تلقائيًا',moveToSite);
   if(!/^https?:$/.test(location.protocol))return;
   const page=sessionStorage.getItem(UPDATE_PAGE);sessionStorage.removeItem(UPDATE_PAGE);
@@ -1699,15 +1839,36 @@ function reply(value) {
   return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
 }
 `;
-function readStored(key){try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}}
+function readStored(key){try{return JSON.parse(vault.getItem(key)||'null')}catch{return null}}
 function getSync(){return readStored(SYNC_CONFIG)}
 function setBackupStatus(message){const status=document.getElementById('backupStatus');if(status)status.textContent=message;dashSystem()}
 // كتابة عدة مفاتيح معًا: إما تُحفظ كلها أو يرجع القديم
 function storeTogether(values){
-  const old=Object.keys(values).map(key=>[key,localStorage.getItem(key)]);
-  const put=([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value);
-  try{Object.entries(values).forEach(put)}
-  catch(error){old.forEach(([key])=>localStorage.removeItem(key));old.forEach(put);throw new Error('storage')}
+  const inVault=([key])=>VAULT_KEYS.includes(key),all=Object.entries(values);
+  try{all.filter(entry=>!inVault(entry)).forEach(([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value));vault.setMany(Object.fromEntries(all.filter(inVault)))}
+  catch(error){throw new Error('storage')}
+}
+// حفظ فشل على القرص: البيانات في الذاكرة ويُعاد الحفظ كل 5 ثوانٍ
+let saveFailedAt=0;
+vault.failed=()=>{if(Date.now()-saveFailedAt<60000)return;saveFailedAt=Date.now();notify('تعذر حفظ البيانات على هذا الجهاز. لا تغلق الصفحة، وصدّر نسخة Excel الآن.')};
+/* نسخة قديمة من البرنامج ظلت مفتوحة بعد نقل البيانات: تُضم إضافاتها وتعديلاتها فقط.
+   غياب سجل عندها لا يُعتبر حذفًا، لأنها قد تكون بدأت فارغة */
+async function takeStray(stray){
+  try{
+    const mine=completeDb(JSON.parse(stray.data)),first=completeDb(JSON.parse(stray.before||await vault.beforeMove()||'null')||{}),old={...first},local={...first};
+    const lists=Object.keys({...first,...mine}).filter(key=>Array.isArray(first[key]||mine[key])),was=Object.fromEntries(lists.map(key=>[key,new Map((first[key]||[]).map(record=>[recordKey(record),record]))]));
+    const sample=(key,record)=>(seed[key]||[]).some(item=>item.id===record.id&&item.name===record.name)&&was[key].get(record.id)?.name!==record.name;
+    // لا يوجد أي سجل مطابق: بدأت فارغة، فأرقامها ليست أرقام سجلاتنا
+    const same0=lists.some(key=>(mine[key]||[]).some(record=>!sample(key,record)&&sameData(record,was[key].get(recordKey(record)))));
+    lists.forEach(key=>{
+      local[key]=(mine[key]||[]).filter(record=>!sample(key,record));
+      const has=new Set(local[key].map(recordKey));old[key]=same0?(first[key]||[]).filter(record=>has.has(recordKey(record))):[];
+    });
+    const {data,notes}=mergeData(old,local,db),same=sameData(data,completeDb(structuredClone(db)));
+    if(!same){db=data;save()}
+    if(await vault.flush())vault.dropOld();
+    if(!same)notify(`ضُمّت بيانات كانت مكتوبة في نسخة قديمة مفتوحة${notes.length?`: ${notes.join('، ')}`:''}`);
+  }catch(error){}
 }
 function sameData(a,b){
   if(a===b)return true;
@@ -1897,7 +2058,7 @@ async function serverLogin(event){
     serverSession={refresh:config.refresh,token:account.idToken,until:Date.now()+(Number(account.expiresIn)-300)*1000};
     // نفس الحساب بعد انتهاء الجلسة: تُكمل المزامنة من مكانها
     if(isServer()&&getSync().email===config.email){
-      localStorage.setItem(SYNC_CONFIG,JSON.stringify(config));field('serverPassword').value='';closeModal('syncModal');notify('تم تسجيل الدخول');return syncNow();
+      vault.setItem(SYNC_CONFIG,JSON.stringify(config));field('serverPassword').value='';closeModal('syncModal');notify('تم تسجيل الدخول');return syncNow();
     }
     const cloud=await callServer(config,{action:'get',rev:-1,store:''});
     if(await startOnServer(config,cloud)){field('serverPassword').value='';closeModal('syncModal')}
@@ -1919,7 +2080,7 @@ async function startOnServer(config,cloud){
   // نتأكد أن ما وصل هو نفسه ما أُرسل
   const check=await callServer(config,{action:'get',rev:-1,store:''}),wanted=toServer(JSON.parse(mine)),got=toServer(JSON.parse(check.data));
   if([...wanted].some(([path,text])=>got.get(path)!==text))throw new Error('server');
-  syncOffer={config,cloud:check};localStorage.setItem(DB,JSON.stringify(db));finishLink({[SYNC_BASE]:mine},sent.rev,store);
+  syncOffer={config,cloud:check};vault.setItem(DB,JSON.stringify(db));finishLink({[SYNC_BASE]:mine},sent.rev,store);
   notify(`تم الرفع والتأكد: ${dataCounts(db)}`);
   if(JSON.stringify(db)!==mine)queueSync();else syncNow();
   return true;
@@ -1933,7 +2094,7 @@ async function resetServerPassword(){
 }
 // نسخة يومية على السيرفر، ويُحتفظ بآخر 30 يومًا
 async function serverBackup(){
-  const config=getSync(),day=localDateKey(),text=localStorage.getItem(SYNC_BASE);
+  const config=getSync(),day=localDateKey(),text=vault.getItem(SYNC_BASE);
   if(!isServer()||localStorage.getItem(SERVER_BACKUP)===day||!text||!hasOwnData(JSON.parse(text)))return;
   try{
     const days=Object.keys(await serverCall(config,'GET','backups',undefined,'&shallow=true')||{}).sort();
@@ -1978,7 +2139,7 @@ function syncBusy(){
   return Boolean(invoiceDraft.length||purchaseDraft.length||quoteDraft.length||orderDraft.length||ORDER_PICKS.order.size||ORDER_PICKS.transit.size||document.querySelector('.modal.open:not(#syncModal),dialog[open]')||(active&&/^(INPUT|TEXTAREA)$/.test(active.tagName)&&active.value&&active.id!=='syncLink'&&!/^(checkbox|radio|date)$/.test(active.type)));
 }
 function reloadStored(){
-  const stored=localStorage.getItem(DB);
+  const stored=vault.getItem(DB);
   if(stored&&stored!==JSON.stringify(db)){db=load();renderAll()}
 }
 let syncTimer,syncRunning=false,syncAgain=false;
@@ -1988,7 +2149,7 @@ function queueSync(){
   clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,700);
 }
 async function syncNow(tell=false){
-  if(!getSync())return;
+  if(!getSync()||vault.closed)return;
   if(syncRunning){syncAgain=true;return}
   syncRunning=true;
   try{
@@ -2009,27 +2170,27 @@ async function syncNow(tell=false){
 async function syncRound(){
   for(let attempt=0;attempt<6;attempt++){
     const config=getSync();if(!config)return false;
-    const before=localStorage.getItem(SYNC_META),meta=readStored(SYNC_META);
+    const before=vault.getItem(SYNC_META),meta=readStored(SYNC_META);
     const cloud=await callSync(config,{action:'get',rev:meta.rev,store:meta.store});
-    if(localStorage.getItem(SYNC_META)!==before)continue;
+    if(vault.getItem(SYNC_META)!==before)continue;
     if(cloud.store!==meta.store)throw new Error('store');
     let rev=meta.rev;
     // رد الإرسال السابق ضاع لكن الإرسال وصل: هو الأساس الجديد
     const landed=meta.pending&&cloud.pushes.find(push=>push.id===meta.pending);
     if(landed){
       rev=landed.rev;
-      storeTogether({[SYNC_BASE]:localStorage.getItem(SYNC_PENDING),[SYNC_PENDING]:null,[SYNC_META]:JSON.stringify({store:meta.store,rev,pending:null})});
+      storeTogether({[SYNC_BASE]:vault.getItem(SYNC_PENDING),[SYNC_PENDING]:null,[SYNC_META]:JSON.stringify({store:meta.store,rev,pending:null})});
     }
     reloadStored();
     if(cloud.rev!==rev){
       if(syncBusy())return true;
       if(typeof cloud.data!=='string')continue;
-      const {data,notes}=mergeData(JSON.parse(localStorage.getItem(SYNC_BASE)),db,JSON.parse(cloud.data));
+      const {data,notes}=mergeData(JSON.parse(vault.getItem(SYNC_BASE)),db,JSON.parse(cloud.data));
       storeTogether({[SYNC_PENDING]:null,[SYNC_BASE]:cloud.data,[DB]:JSON.stringify(data),[SYNC_META]:JSON.stringify({store:meta.store,rev:cloud.rev,pending:null})});
       rev=cloud.rev;db=load();renderAll();
       if(notes.length)notify(`بعد المزامنة: ${notes.join('، ')}`);
     }
-    if(sameData(db,JSON.parse(localStorage.getItem(SYNC_BASE))))return false;
+    if(sameData(db,JSON.parse(vault.getItem(SYNC_BASE))))return false;
     const mine=JSON.stringify(db),id=`${Date.now()}-${Math.random().toString(36).slice(2)}`;
     storeTogether({[SYNC_PENDING]:mine,[SYNC_META]:JSON.stringify({store:meta.store,rev,pending:id})});
     setBackupStatus('● جارٍ الإرسال...');
@@ -2110,7 +2271,7 @@ async function keepThisDevice(){
   try{
     const mine=JSON.stringify(db),sent=await callSync(config,{action:'put',rev:cloud.rev,id:`first-${Date.now()}`,data:mine,keep:true});
     if(sent.conflict)return notify('البيانات تغيّرت الآن من جهاز آخر. اضغط ربط من جديد.');
-    localStorage.setItem(DB,JSON.stringify(db));
+    vault.setItem(DB,JSON.stringify(db));
     finishLink({[SYNC_BASE]:mine},sent.rev,sent.store);notify('تم الربط ورفع البيانات. اربط الموبايل الآن.');
     if(JSON.stringify(db)!==mine)queueSync();
   }catch(error){notify(syncErrorText(error))}
@@ -2122,8 +2283,8 @@ async function unlinkSync(){
   setBackupStatus('● المزامنة غير مربوطة');openSyncModal();notify('تم فصل الجهاز');
 }
 function initializeCloudBackupStatus(){
-  window.addEventListener('storage',event=>{if(event.key===DB&&event.newValue)reloadStored()});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){reloadStored();syncNow()}});
+  window.addEventListener('storage',event=>{if(event.key===DB&&event.newValue&&!vault.closed)takeStray({data:event.newValue,before:null})});
+  document.addEventListener('visibilitychange',async()=>{if(!document.hidden){await vault.check();if(vault.closed)return;reloadStored();syncNow()}});
   window.addEventListener('online',()=>syncNow());
   setInterval(()=>{if(!document.hidden)syncNow()},20000);
   const fromLink=()=>{
@@ -2587,7 +2748,9 @@ function renderInvoiceItemOptions(){
     const customerId=Number(document.getElementById('invoiceCustomer').value);
     const locked=sourceId&&(invoiceDraft.length||sourceId===manualReturnSourceId);
     const sales=db.invoices.filter(i=>i.type==='sale'&&(locked?i.id===sourceId:!customerId||Number(i.customerId)===customerId));
-    matches=db.items.filter(item=>sales.some(i=>returnableQuantity(i.id,item.id)>0));
+    const left=new Set();
+    sales.forEach(i=>invoiceLines(i).forEach(line=>{const id=Number(line.itemId);if(!left.has(id)&&returnableQuantity(i.id,id)>0)left.add(id)}));
+    matches=db.items.filter(item=>left.has(item.id));
   }else matches=db.items;
   matches=matches.filter(item=>`${item.name} ${item.model||''} ${productNumber(item)} ${allCodes(item)}`.toLocaleLowerCase().includes(query)||normalizeSearch(`${item.name} ${productNumber(item)}`).includes(normalizeSearch(query)));
   select.innerHTML='<option value="">اختر الصنف</option>'+matches.map(item=>`<option value="${item.id}">${escapeHtml(item.name)}${item.model?` — ${escapeHtml(item.model)}`:''} — ${escapeHtml(productNumber(item))}</option>`).join('');
@@ -3023,16 +3186,21 @@ function renderItems(){
   const items=db.items.filter(item=>`${item.name} ${item.model||''} ${productNumber(item)} ${allCodes(item)} ${item.qty}`.toLocaleLowerCase().includes(query)||normalizeSearch(`${item.name} ${productNumber(item)}`).includes(normalizeSearch(query)));
   document.getElementById('itemsTable').innerHTML=items.length?`<table><thead><tr><th>الصنف</th><th>موديل السيارة</th><th>رقم الصنف</th><th>الباركود</th><th>المتوفر</th><th>التكلفة</th><th>البيع</th><th></th></tr></thead><tbody>${items.map(i=>`<tr><td>${escapeHtml(i.name)}</td><td>${escapeHtml(i.model||'-')}</td><td><bdi dir="ltr">${escapeHtml(productNumber(i))}</bdi>${i.number2?`<small style="display:block;color:var(--muted)">الشركة: <bdi dir="ltr">${escapeHtml(i.number2)}</bdi></small>`:''}</td><td><bdi dir="ltr">${escapeHtml(i.code||'-')}</bdi></td><td>${isLowStock(i)?`<span class="badge ${i.qty<=0?'balance':'credit'}">${i.qty}</span>`:i.qty}</td><td class="num">${money(i.cost)}</td><td class="num">${money(i.price)}</td><td class="actions"><button class="btn btn-dark btn-sm" onclick="labelsForItem(${i.id})">ملصق</button><button class="btn btn-dark btn-sm" onclick="editItem(${i.id})">تعديل</button></td></tr>`).join('')}</tbody></table>`:db.items.length?'<div class="empty">لا توجد أصناف مطابقة للبحث</div>':'<div class="empty">لا توجد أصناف</div>';
 }
+// الجدول يعرض أحدث 200 فاتورة حتى لا يبطئ الحفظ، والطباعة تأخذ الكل
+let invoicesAll=false;
+function showAllInvoices(){invoicesAll=true;renderInvoices();invoicesAll=false}
 function renderInvoices(){
   const query=(document.getElementById('invoiceSearch')?.value||'').trim().toLocaleLowerCase();
   const customerId=Number(document.getElementById('invoiceCustomer')?.value||0);
   const invoices=[...db.invoices].reverse().filter(invoice=>{
     if(!query&&!inThisYear(invoice))return false;
     if(customerId&&Number(invoice.customerId)!==customerId)return false;
+    if(!query)return true;
     const searchable=[invoice.id,invoice.date,docDate(invoice),contactName(invoice.customerId),invoiceSearchText(invoice),invoiceQuantity(invoice),invoice.payment,invoice.type,invoice.note||''].join(' ').toLocaleLowerCase();
     return normalizeSearch(searchable).includes(normalizeSearch(query));
   });
-  document.getElementById('invoicesTable').innerHTML=invoices.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>العميل</th><th>الأصناف</th><th>الكمية</th><th>الإجمالي</th><th>الدفع</th><th>النوع</th><th>إجراءات</th></tr></thead><tbody>${invoices.map(i=>`<tr><td>${i.id}</td><td>${escapeHtml(docDate(i))}</td><td>${escapeHtml(contactName(i.customerId))}</td><td>${invoiceItemNamesHtml(i)}</td><td>${invoiceQuantity(i)}</td><td>${money(i.total)}</td><td>${paymentBadge(i)}</td><td>${i.type==='sale'?'بيع':'مرتجع'}</td><td class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${i.id})">عرض</button></td></tr>`).join('')}</tbody></table>`:db.invoices.length?`<div class="empty">${customerId?'لا توجد فواتير مطابقة لهذا العميل':'لا توجد فواتير مطابقة للبحث'}</div>`:'<div class="empty">لا توجد فواتير بعد</div>';
+  document.getElementById('invoicesTable').innerHTML=invoices.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>العميل</th><th>الأصناف</th><th>الكمية</th><th>الإجمالي</th><th>الدفع</th><th>النوع</th><th>إجراءات</th></tr></thead><tbody>${(invoicesAll?invoices:invoices.slice(0,200)).map(i=>`<tr><td>${i.id}</td><td>${escapeHtml(docDate(i))}</td><td>${escapeHtml(contactName(i.customerId))}</td><td>${invoiceItemNamesHtml(i)}</td><td>${invoiceQuantity(i)}</td><td>${money(i.total)}</td><td>${paymentBadge(i)}</td><td>${i.type==='sale'?'بيع':'مرتجع'}</td><td class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${i.id})">عرض</button></td></tr>`).join('')}</tbody></table>`:db.invoices.length?`<div class="empty">${customerId?'لا توجد فواتير مطابقة لهذا العميل':'لا توجد فواتير مطابقة للبحث'}</div>`:'<div class="empty">لا توجد فواتير بعد</div>';
+  if(!invoicesAll&&invoices.length>200)document.getElementById('invoicesTable').insertAdjacentHTML('beforeend',`<div class="no-print" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:12px"><span class="hint">يظهر أحدث 200 من ${invoices.length.toLocaleString('en-US')}</span><button type="button" class="btn btn-dark btn-sm" onclick="showAllInvoices()">عرض الكل</button></div>`);
   if(!query)yearTail('invoicesTable',invoices.length,db.invoices.filter(i=>(!customerId||Number(i.customerId)===customerId)&&!inThisYear(i)).length,'فواتير','invoices');
 }
 function labelListButtons(){
@@ -3052,7 +3220,7 @@ function renderReturns(){
   const condition=document.getElementById('returnsCondition').value;
   const customerId=Number(document.getElementById('invoiceCustomer').value||0);
   const all=db.invoices.filter(i=>i.type==='return'&&(!customerId||Number(i.customerId)===customerId));
-  const list=[...all].reverse().filter(i=>(query||inThisYear(i))&&(!condition||(returnRestocks(i)?'good':'damaged')===condition)&&[i.id,i.returnSourceInvoiceId||'',i.date,docDate(i),contactName(i.customerId),invoiceSearchText(i)].map(normalizeSearch).join(' ').includes(normalizeSearch(query)));
+  const list=[...all].reverse().filter(i=>(query||inThisYear(i))&&(!condition||(returnRestocks(i)?'good':'damaged')===condition)&&(!query||[i.id,i.returnSourceInvoiceId||'',i.date,docDate(i),contactName(i.customerId),invoiceSearchText(i)].map(normalizeSearch).join(' ').includes(normalizeSearch(query))));
   const sum=rows=>rows.reduce((n,i)=>n+Math.abs(Number(i.total||0)),0);
   document.getElementById('retCount').textContent=list.length;
   document.getElementById('retTotal').textContent=money(sum(list));
@@ -3130,7 +3298,9 @@ function printSection(id){
   const titles={invoicesTable:'سجل الفواتير',purchasesTable:'سجل المشتريات',reportPrintArea:'التقرير المحاسبي والمخزني'};
   const from=document.getElementById('reportFrom').value,to=document.getElementById('reportTo').value;
   const period=id==='reportPrintArea'&&(from||to)?`الفترة ${from?`من ${docDate({dateKey:from})} `:''}${to?`إلى ${docDate({dateKey:to})}`:''}`:'';
+  if(id==='invoicesTable')showAllInvoices();
   printSheet(titles[id]||'',period,document.getElementById(id).innerHTML);
+  if(id==='invoicesTable')renderInvoices();
 }
 document.querySelectorAll('input[type="number"]').forEach(input=>{
   input.addEventListener('keydown',event=>{
@@ -3318,7 +3488,7 @@ function purchaseStatus(purchase){
 }
 function renderPurchaseList(){
   const query=normalizeSearch(document.getElementById('purchaseSearch').value);
-  const list=[...db.purchases].reverse().filter(p=>(query||inThisYear(p))&&normalizeSearch([p.id,p.supplierRef||'',p.date,docDate(p),contactName(p.supplierId),invoiceSearchText(p)].join(' ')).includes(query));
+  const list=[...db.purchases].reverse().filter(p=>!query?inThisYear(p):normalizeSearch([p.id,p.supplierRef||'',p.date,docDate(p),contactName(p.supplierId),invoiceSearchText(p)].join(' ')).includes(query));
   document.getElementById('purchasesTable').innerHTML=list.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>المورد</th><th>الأصناف</th><th>الكمية</th><th>الإجمالي</th><th>المدفوع عند الشراء</th><th>الدفع</th><th>إجراءات</th></tr></thead><tbody>${list.map(p=>`<tr><td>${p.id}${p.supplierRef?`<span class="date">مورد: <bdi>${escapeHtml(p.supplierRef)}</bdi></span>`:''}</td><td>${escapeHtml(docDate(p))}</td><td>${escapeHtml(contactName(p.supplierId))}</td><td>${invoiceItemNamesHtml(p)}</td><td>${invoiceQuantity(p)}</td><td class="num">${money(p.total)}</td><td class="num">${money(p.paid)}</td><td>${purchaseStatus(p)}</td><td class="actions"><button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${p.id})">عرض</button></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${db.purchases.length?'لا توجد مشتريات مطابقة للبحث':'لا توجد فواتير شراء بعد'}</div>`;
   if(!query)yearTail('purchasesTable',list.length,db.purchases.filter(p=>!inThisYear(p)).length,'فواتير شراء','purchases');
 }
@@ -6399,14 +6569,14 @@ document.querySelector('[data-page="barcode"]').addEventListener('click',()=>doc
 document.getElementById('labelSize').value=labelSettings.size;
 [['labelWidth','width'],['labelHeight','height'],['labelCols','cols'],['labelGap','gap'],['labelX','x'],['labelY','y']].forEach(([id,key])=>document.getElementById(id).value=labelSettings[key]);
 [['labelShop','shop'],['labelNumber','number'],['labelPrice','price']].forEach(([id,key])=>document.getElementById(id).checked=labelSettings[key]);
-window.addEventListener('beforeunload',event=>{if((billOpened&&billState()!==billOpened.start)||invoiceDraft.length||purchaseDraft.length||quoteDraft.length||orderDraft.length){event.preventDefault();event.returnValue=''}});
+window.addEventListener('beforeunload',event=>{if(!vault.closed&&vault.waiting||(billOpened&&billState()!==billOpened.start)||invoiceDraft.length||purchaseDraft.length||quoteDraft.length||orderDraft.length){event.preventDefault();event.returnValue=''}});
 
 document.getElementById('todayLabel').textContent=new Date().toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 initializeCloudBackupStatus();
 markPrintButtons();
 renderAll();
+if(vault.stray)takeStray(vault.stray);
 startUpdates();
-</script>
-<script>['invoiceQty','invoicePrice'].forEach(id=>document.getElementById(id).addEventListener('input',renderReturnBalance));</script>
+['invoiceQty','invoicePrice'].forEach(id=>document.getElementById(id).addEventListener('input',renderReturnBalance));</script>
 </body>
 </html>
