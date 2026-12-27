@@ -269,6 +269,8 @@
         <div class="field"><label for="orderQty">الكمية</label><input id="orderQty" type="number" inputmode="decimal" min="1" value="1"></div>
         <button type="button" class="btn btn-primary" onclick="addOrderLine()">إضافة صنف</button>
       </div>
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px;flex-wrap:wrap"><button type="button" class="btn btn-dark" onclick="orderField('orderFile').click()">استيراد من Excel</button><button type="button" class="btn btn-dark" onclick="downloadTemplate('orders')">تنزيل نموذج فارغ</button><input id="orderFile" type="file" accept=".xlsx,.xls,.xml,.csv,text/xml,text/csv" aria-label="ملف Excel للطلبية" hidden onchange="importOrderFile()"></div>
+      <div id="orderProblems" style="margin-top:12px" aria-live="polite"></div>
       <div id="orderDraftTable" style="margin-top:12px"></div>
     </div>
     <div class="box">
@@ -1381,39 +1383,49 @@ async function readXlsx(file){
   }
   return excelWorkbook(sheets);
 }
+// نص الملف، أو فارغ مع رسالة إذا تعذرت قراءته
+async function readImportFile(file){
+  if(!file.size){notify('الملف فارغ');return ''}
+  try{return /\.xlsx$/i.test(file.name)?await readXlsx(file):await file.text()}
+  catch(error){if(error.message!=='cancel')notify(error.message==='password'?'كلمة سر الملف غير صحيحة':'تعذرت قراءة ملف Excel. تأكد أن الملف كامل وجرّب مرة أخرى.');return ''}
+}
+// كل أوراق الملف كصفوف، أو null مع رسالة لصيغة Excel القديمة
+async function fileSheets(text,file){
+  if(text.includes('<Workbook')){
+    const xml=new DOMParser().parseFromString(text.replace(/^\ufeff/,''),'application/xml');
+    const names=[...xml.getElementsByTagName('Worksheet')].map(sheet=>[...sheet.attributes].find(attr=>attr.name.toLowerCase().includes('name'))?.value||'');
+    return [...new Set(names)].map(name=>({name,rows:getXmlWorksheetRows(xml,name)||[]}));
+  }
+  if(new Uint8Array(await file.slice(0,2).arrayBuffer())[0]===0xd0){notify('هذا ملف Excel قديم. افتحه في Excel واحفظه بصيغة xlsx ثم اختره.');return null}
+  if(text.includes('\ufffd'))text=new TextDecoder('windows-1256').decode(await file.arrayBuffer());
+  const line=text.split(/\r?\n/)[0],mark=['\t',';'].find(sign=>line.split(sign).length>line.split(',').length);
+  return [{name:'',rows:mark?text.replace(/^\ufeff/,'').split(/\r?\n/).map(row=>row.split(mark).map(cell=>cell.replace(/^"|"$/g,''))):parseCsvText(text.replace(/^\ufeff/,''))}];
+}
+function showImportProblems(id,problems){
+  document.getElementById(id).innerHTML=problems.length?`<div class="quote-short"><strong>لم يُستورد شيء. صحّح هذه السطور في الملف واحفظه ثم اختره مرة أخرى:</strong>${problems.slice(0,30).map(text=>`<div>${escapeHtml(text)}</div>`).join('')}${problems.length>30?`<div>و${problems.length-30} غيرها</div>`:''}</div>`:'';
+}
 async function importExcelData(){
   if(adminBlocked())return;
   const input=document.getElementById('excelImportFile');
   const file=input?.files?.[0];
   if(!file)return notify('اختر ملف Excel أو CSV أولًا');
   document.getElementById('importProblems').innerHTML='';
-  let text;
-  try{text=/\.xlsx$/i.test(file.name)?await readXlsx(file):await file.text()}
-  catch(error){if(error.message==='cancel')return;return notify(error.message==='password'?'كلمة سر الملف غير صحيحة':'تعذرت قراءة ملف Excel. تأكد أن الملف كامل وجرّب مرة أخرى.')}
+  const text=await readImportFile(file);if(!text)return;
   let templateXml=null;
   if(text.includes('<Workbook')){
     templateXml=new DOMParser().parseFromString(text.replace(/^\ufeff/,''),'application/xml');
-    const kind=templateMode(templateXml);if(kind){document.getElementById('excelImportMode').value=kind;showAccountsTools()}
+    const kind=templateMode(templateXml);if(kind==='orders'){input.value='';closeExcelModal();goPage('orders');return importOrderFile(file)}if(kind){document.getElementById('excelImportMode').value=kind;showAccountsTools()}
   }
   const chosen=document.getElementById('excelImportMode').value,sheetNames={inventory:['الأصناف','Items'],customers:['العملاء والموردين','العملاء','Customers'],invoices:['الفواتير','Invoices']}[chosen];
   if(sheetNames){
     const rows=templateXml?sheetNames.map(name=>getXmlWorksheetRows(templateXml,name)).find(Boolean):parseCsvText(text.replace(/^\ufeff/,'')),problems=importProblems(chosen,rows);
     if(templateXml&&templateMode(templateXml)&&!(rows||[]).slice(1).some(row=>row.some(cell=>String(cell??'').trim())))return notify('النموذج فارغ. املأه واحفظه ثم اختره مرة أخرى.');
-    const box=document.getElementById('importProblems');box.innerHTML=problems.length?`<div class="quote-short"><strong>لم يُستورد شيء. صحّح هذه السطور في الملف واحفظه ثم اختره مرة أخرى:</strong>${problems.slice(0,30).map(text=>`<div>${escapeHtml(text)}</div>`).join('')}${problems.length>30?`<div>و${problems.length-30} غيرها</div>`:''}</div>`:'';
+    const box=document.getElementById('importProblems');showImportProblems('importProblems',problems);
     if(problems.length){box.scrollIntoView({block:'nearest'});return notify(`في الملف سطور تحتاج تصحيحًا: ${problems.length}`)}
   }
   if(chosen==='accounts'){
-    if(text.includes('<Workbook')){
-      const xml=new DOMParser().parseFromString(text.replace(/^\ufeff/,''),'application/xml');
-      const names=[...xml.getElementsByTagName('Worksheet')].map(sheet=>[...sheet.attributes].find(attr=>attr.name.toLowerCase().includes('name'))?.value||'');
-      previewAccounts(readAccounts([...new Set(names)].map(name=>({name,rows:getXmlWorksheetRows(xml,name)||[]}))));
-    }else{
-      if(new Uint8Array(await file.slice(0,2).arrayBuffer())[0]===0xd0)return notify('هذا ملف Excel قديم. افتحه في Excel واحفظه بصيغة xlsx ثم اختره.');
-      if(text.includes('\ufffd'))text=new TextDecoder('windows-1256').decode(await file.arrayBuffer());
-      const line=text.split(/\r?\n/)[0],mark=['\t',';'].find(sign=>line.split(sign).length>line.split(',').length);
-      previewAccounts(readAccounts([{name:'',rows:mark?text.replace(/^\ufeff/,'').split(/\r?\n/).map(row=>row.split(mark).map(cell=>cell.replace(/^"|"$/g,''))):parseCsvText(text.replace(/^\ufeff/,''))}]));
-    }
-    input.value='';return;
+    const sheets=await fileSheets(text,file);if(!sheets)return;
+    previewAccounts(readAccounts(sheets));input.value='';return;
   }
   let imported=null;
   let importedItems=null;
@@ -4274,11 +4286,70 @@ function addOrderLine(){
   const itemName=orderField('orderName').value.trim(),itemNumber=orderField('orderNumber').value.trim(),itemModel=orderField('orderModel').value.trim(),qty=round2(orderField('orderQty').value||0);
   if(!itemName){orderField('orderName').focus();return notify('اكتب اسم الصنف')}
   if(!(qty>0))return notify('أدخل كمية أكبر من صفر');
-  const same=orderDraft.find(line=>['itemName','itemNumber','itemModel'].every((key,index)=>normalizeSearch(line[key])===normalizeSearch([itemName,itemNumber,itemModel][index])));
-  if(same)same.qty=round2(same.qty+qty);
-  else orderDraft.push({id:nextId(orderDraft),itemName,itemNumber,itemModel,qty});
+  putOrderLine(orderDraft,{itemName,itemNumber,itemModel,qty});
   ['orderName','orderNumber','orderModel'].forEach(id=>orderField(id).value='');orderField('orderQty').value='1';
   renderOrderDraft();orderField('orderName').focus();
+}
+// نفس الصنف تزيد كميته ولا يتكرر
+function putOrderLine(list,part){
+  const same=list.find(line=>['itemName','itemNumber','itemModel'].every(key=>normalizeSearch(line[key])===normalizeSearch(part[key])));
+  if(same)same.qty=round2(same.qty+part.qty);else list.push({id:nextId(list),...part});
+}
+/* استيراد الطلبية من Excel: الأصناف تنزل في الطلبية المفتوحة للمراجعة قبل الحفظ.
+   إذا كان في الملف عمود «العميل» لأكثر من عميل، تُحفظ طلبية لكل عميل بعد الموافقة. أي سطر غير مفهوم يوقف الاستيراد كله. */
+function orderColumns(header){
+  const find=columnFinder(header),notName=/^(رقم|كود|سعر|عدد|كميه|اجمالي|باركود|موديل|نوع|ملاحظ)|العميل|customer|price|number|\bno\b|code|model/;
+  return {name:find(['اسم الصنف','اسم القطعه','الصنف','القطعه','المنتج','البيان','الوصف','=الاسم','=اسم','description','part name','item','product','=name'],notName),
+    number:find(['رقم القطعه','رقم الصنف','رقم البارت','part no','part number','part #','oem','item no','item number','=رقم','الكود','=كود','=code'],/سعر|عدد|price/),
+    model:find(['موديل','السياره','model','=car'],/سعر|رقم|عدد/),qty:find(['الكميه','=كميه','=العدد','=عدد','qty','quantity','=pcs'],/سعر|price/),who:find(['اسم العميل','العميل','الزبون','customer'],/رقم|هاتف|كود|phone/)};
+}
+function readOrderRows(sheets){
+  const lines=[],problems=[];let found=false,noQty=false;
+  sheets.filter(sheet=>String(sheet.name||'').trim()!=='الشرح').forEach(sheet=>{
+    let col=null,at=0,who='';
+    for(;at<Math.min(15,sheet.rows.length);at++){const test=orderColumns(Array.from(sheet.rows[at],cell=>cell??''));if(test.name>=0||test.number>=0){if(test.qty>=0){col=test;break}noQty=true}}
+    if(!col)return;
+    found=true;
+    sheet.rows.slice(at+1).forEach((row,index)=>{
+      const cell=place=>place>=0?String(row[place]??'').trim().replace(/\s+/g,' '):'',add=text=>problems.push(`${sheet.name?`${sheet.name}، `:''}سطر ${at+index+2}: ${text}`);
+      let itemName=cell(col.name);const itemNumber=cell(col.number),qty=accountNumber(cell(col.qty));
+      if(!itemName&&!itemNumber||/^(ال)?(اجمالي|مجموع)|^total/.test(cleanName(itemName||itemNumber)))return;
+      const known=itemNumber&&db.items.find(item=>[productNumber(item),item.number2].some(number=>number&&normalizeSearch(number)===normalizeSearch(itemNumber)));
+      itemName=itemName||known?.name||'';who=cell(col.who)||who;
+      if(!itemName)return add(`الرقم ${itemNumber} بدون اسم صنف`);
+      if(!(qty>0))return add(cell(col.qty)?`كمية ${itemName} غير صحيحة (${cell(col.qty)})`:`كمية ${itemName} فارغة`);
+      lines.push({who,part:{itemName,itemNumber,itemModel:cell(col.model)||known?.model||'',qty}});
+    });
+  });
+  return {lines,problems,found,noQty};
+}
+async function importOrderFile(file=orderField('orderFile').files[0]){
+  orderField('orderFile').value='';if(!file)return;
+  showImportProblems('orderProblems',[]);
+  const text=await readImportFile(file),sheets=text&&await fileSheets(text,file);if(!sheets)return;
+  if(sheets.filter(sheet=>ACCOUNT_OWN_SHEETS.includes(String(sheet.name||'').trim())).length>3)return notify('هذا ملف نسخة من البرنامج وليس طلبية. اختر ملف الأصناف المطلوبة.');
+  const {lines,problems,found,noQty}=readOrderRows(sheets);
+  if(!found)return notify(noQty?'لا يوجد عمود «الكمية» في الملف. أضفه ثم اختر الملف مرة أخرى.':'لم يتم العثور على أصناف في الملف. يلزم صف عناوين فيه «اسم الصنف» و«الكمية». نزّل النموذج واكتب فيه.');
+  if(problems.length){showImportProblems('orderProblems',problems);return notify(`في الملف سطور تحتاج تصحيحًا: ${problems.length}`)}
+  if(!lines.length)return notify('الملف فارغ. اكتب فيه الأصناف واحفظه ثم اختره مرة أخرى.');
+  const groups=new Map();lines.forEach(({who,part})=>{const key=cleanName(who);if(!groups.has(key))groups.set(key,{who,items:[]});putOrderLine(groups.get(key).items,part)});
+  const owner=who=>{if(/^(طلبيه )?(لي|للمخزن)$/.test(cleanName(who)))return 'own';const same=db.contacts.filter(c=>c.type==='customer'&&cleanName(c.name)===cleanName(who));return same.length===1?String(same[0].id):''};
+  const list=[...groups.values()].map(group=>({...group,owner:owner(group.who)}));
+  if(list.length>1)return saveOrderGroups(list);
+  if(orderDraft.length&&!await ask(`الطلبية المفتوحة فيها أصناف (${orderDraft.length}). إضافة أصناف الملف عليها؟\nالصنف الموجود في الاثنين تُجمع كميته.`))return;
+  const [{who,owner:id,items}]=list,select=orderField('orderCustomer');
+  items.forEach(({id:_,...part})=>putOrderLine(orderDraft,part));
+  const other=who&&select.value&&select.value!==id;if(id&&!select.value)select.value=id;
+  renderOrderDraft();
+  notify(`تمت إضافة ${items.length} صنف من الملف. ${other||who&&!id?`العميل في الملف «${who}»، راجع «الطلبية لمن» ثم احفظ.`:'راجعها ثم احفظ الطلبية.'}`);
+}
+async function saveOrderGroups(list){
+  if(orderDraft.length||orderEditing)return notify('الملف فيه طلبيات لأكثر من عميل. احفظ الطلبية المفتوحة أو ألغها أولًا.');
+  const unknown=list.filter(group=>!group.owner).map(group=>group.who?`العميل «${group.who}» غير مسجل، أو مسجل أكثر من مرة`:'سطور بدون اسم عميل');
+  if(unknown.length){showImportProblems('orderProblems',unknown);return notify('لم يُستورد شيء. راجع أسماء العملاء في الملف.')}
+  if(!await ask(`الملف فيه ${list.length} طلبيات. حفظ طلبية لكل عميل؟\n${list.slice(0,12).map(group=>`${group.who}: ${group.items.length} صنف`).join('\n')}${list.length>12?`\nو${list.length-12} غيرها`:''}`))return;
+  list.forEach(group=>db.orders.push({id:nextId(db.orders),...stamp(),customerId:group.owner==='own'?0:Number(group.owner),note:'',items:group.items}));
+  save();notify(`تم حفظ ${list.length} طلبيات من الملف`);
 }
 function draftBought(line){return orderEditing?round2(db.transit.filter(t=>t.orderId===orderEditing&&t.lineId===line.id).reduce((sum,t)=>sum+t.qty,0)):0}
 function setOrderQty(index,value){
@@ -4299,7 +4370,7 @@ function renderOrderDraft(){
   orderField('orderDraftTable').innerHTML=orderDraft.length?orderDraft.map((line,index)=>`<div class="quote-row pick-row"><div class="quote-info"><strong>${escapeHtml(line.itemName)}</strong><small>${partText(line)}</small></div><div class="actions"><input type="number" inputmode="decimal" min="0" value="${line.qty}" aria-label="كمية ${escapeHtml(line.itemName)}" onchange="setOrderQty(${index},this.value)"><button type="button" class="btn btn-danger btn-sm" onclick="removeOrderLine(${index})">إزالة</button></div></div>`).join(''):'<div class="empty">أضف الأصناف المطلوبة</div>';
 }
 function clearOrderForm(){
-  orderDraft=[];orderEditing=null;
+  orderDraft=[];orderEditing=null;showImportProblems('orderProblems',[]);
   ['orderCustomer','orderNote','orderName','orderNumber','orderModel'].forEach(id=>orderField(id).value='');orderField('orderQty').value='1';
 }
 async function cancelOrder(){if(orderDraft.length&&!await ask('مسح ما كتبته بدون حفظ؟'))return;clearOrderForm();typedSinceSave=false;renderOrders()}
@@ -6560,8 +6631,13 @@ function accountDate(value){
   const short=day.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})$/);
   return parseManualDate(short?`${short[1]}/${short[2]}/20${short[3]}`:day);
 }
+// يبحث عن عمود بأحد الأسماء بالترتيب. «=» قبل الاسم: مطابق تمامًا
+function columnFinder(header){
+  const cells=header.map(cell=>cleanName(cell));
+  return (names,skip)=>{for(const name of names.map(cleanName)){const exact=name.startsWith('='),word=name.replace('=',''),at=cells.findIndex(cell=>cell&&!(skip&&skip.test(cell))&&(exact?cell===word:cell.includes(word)));if(at>=0)return at}return -1};
+}
 function accountColumns(header){
-  const cells=header.map(cell=>cleanName(cell)),find=(names,skip)=>{for(const name of names.map(cleanName)){const exact=name.startsWith('='),word=name.replace('=',''),at=cells.findIndex(cell=>cell&&!(skip&&skip.test(cell))&&(exact?cell===word:cell.includes(word)));if(at>=0)return at}return -1};
+  const find=columnFinder(header);
   const notName=/^(رقم|كود|هاتف|موبايل|رصيد|عدد)/,notMoney=/طريقه|وسيله|تاريخ|رقم|نوع|موعد|اخر/;
   const col={name:find(['اسم العميل','العميل','الزبون','=الاسم','=اسم','الطرف'],notName),phone:find(['هاتف','موبايل','تليفون','واتساب']),date:find(['تاريخ']),note:find(['البيان','ملاحظ','الوصف','=بيان']),channel:find(['طريقه الدفع','وسيله']),
     before:find(['رصيد سابق','الرصيد السابق','رصيد افتتاحي','الرصيد الافتتاحي','رصيد قديم','الرصيد القديم'],notMoney),debit:find(['=عليه','مدين','مسحوبات','اجمالي الحساب','اجمالي الفواتير','قيمه الفاتوره'],/مديوني|طريقه|تاريخ|رقم/),
@@ -6677,6 +6753,8 @@ const IMPORT_TEMPLATES={
     ['العملاء والموردين',[['الاسم',190,'','ضروري.'],['النوع',80,['عميل','مورد'],'عميل أو مورد. إذا تركته فارغًا يُسجل عميلًا.'],['الهاتف',120,'text','اختياري.'],['العنوان',220,'text','اختياري.']]]]},
   invoices:{title:'الفواتير القديمة',file:'نموذج-الفواتير-القديمة',sheets:[
     ['الفواتير',[['رقم الفاتورة',100,'text','ضروري. سطر لكل صنف. باقي أصناف نفس الفاتورة: اترك رقمها وتاريخها وعميلها فارغًا أو كررها.'],['التاريخ',95,'date',`ضروري. ${DATE_HELP}`],['العميل',170,'','ضروري.'],['نوع الحركة',90,['بيع','مرتجع'],'إذا تركته فارغًا يُسجل بيعًا.'],['طريقة الدفع',90,['نقدي','آجل'],'اكتب آجل ليدخل في حساب العميل. إذا تركته فارغًا يُسجل نقديًا.'],['اسم الصنف',180,'','ضروري.'],['رقم الصنف',110,'text','اختياري.'],['موديل السيارة',120,'text','اختياري.'],['الكمية',70,'','ضروري.'],['سعر القطعة',95,'','ضروري.'],['المدفوع عند البيع',120,'','للفاتورة الآجل فقط، في أول سطر منها.']]]]},
+  orders:{title:'طلبية',file:'نموذج-طلبية',sheets:[
+    ['أصناف الطلبية',[['اسم الصنف',200,'','ضروري. سطر لكل صنف.'],['رقم القطعة',130,'text','اختياري.'],['موديل السيارة',130,'text','اختياري.'],['الكمية',70,'','ضروري.'],['العميل',170,'','اختياري. اتركه فارغًا لطلبية واحدة تختار عميلها في البرنامج. لأكثر من عميل في نفس الملف اكتب الاسم كما هو مسجل، و«لي» لطلبية المخزن.']]]]},
   inventory:{title:'أصناف المخزون',file:'نموذج-أصناف-المخزون',sheets:[
     ['الأصناف',[['رقم الصنف',110,'text','ضروري.'],['اسم الصنف',190,'','ضروري.'],['موديل السيارة',130,'text','اختياري.'],['الكمية',70,'','الموجود الآن. إذا تركت خانة رقم فارغة لصنف مسجل تبقى كما هي.'],['سعر التكلفة',95,'','سعر الشراء.'],['سعر البيع',95,'','سعر البيع.'],['الرقم الثاني',110,'text','اختياري.'],['باركود المصنع',130,'text','اختياري.'],['الباركود',130,'text','اختياري. إذا تركته فارغًا يعمله البرنامج.']]]]}
 };
