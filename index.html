@@ -633,7 +633,7 @@
       <div class="field"><label for="editItemQty">الكمية بالمخزن</label><input id="editItemQty" type="number" inputmode="decimal" min="0"></div>
       <div class="field"><label for="editItemMin">التنبيه عند وصول الكمية إلى</label><input id="editItemMin" type="number" inputmode="decimal" min="0"></div>
     </div>
-    <p class="hint admin-closed" style="margin:14px 0 0">تغيير الكمية أو التكلفة من صفحة «الضبط».</p><p class="hint admin-only" style="margin:14px 0 0">تغيير الكمية هنا تسوية مباشرة للمخزون بدون فاتورة. الفواتير القديمة تحتفظ ببياناتها كما صدرت.</p>
+    <p class="hint" style="margin:14px 0 0">تغيير الكمية هنا تسوية مباشرة للمخزون بدون فاتورة. الفواتير القديمة تحتفظ ببياناتها كما صدرت.<span class="admin-closed"> تغيير الكمية أو التكلفة يُحفظ بكلمة سر الضبط.</span></p>
     <div class="modal-actions"><button class="btn btn-dark" onclick="closeModal('editItemModal')">إلغاء</button><button class="btn btn-primary" onclick="saveItemEdit()">حفظ التعديل</button></div>
   </div>
 </div>
@@ -5552,28 +5552,36 @@ function closeModal(id){document.getElementById(id).classList.remove('open')}
 function minQty(item){return Number.isFinite(item.minQty)?item.minQty:opt('minQty')}
 function isLowStock(item){return Number(item.qty||0)<=minQty(item)}
 function readMinQty(id){const value=document.getElementById(id).value;return value===''?{}:{minQty:Number(value)}}
-let editingId=null;
+let editingId=null,editItemStart={};
 function editItem(id){
   const item=db.items.find(i=>i.id===id);if(!item)return;
   editingId=id;
-  ['editItemQty','editItemCost'].forEach(id=>document.getElementById(id).disabled=!adminReady);
   const values={Name:item.name,Number:productNumber(item),Model:item.model||'',Price:item.price||0,Cost:item.cost||0,Qty:item.qty||0,Min:minQty(item),Alt:(item.altCodes||[]).join('، '),Number2:item.number2||''};
   Object.entries(values).forEach(([key,value])=>document.getElementById('editItem'+key).value=value);
+  editItemStart={qty:Number(values.Qty),cost:Number(values.Cost)};
   document.getElementById('editItemModal').classList.add('open');
   document.getElementById('editItemName').focus();
 }
-function saveItemEdit(){
+function saveItemEdit(allowed){
   const item=db.items.find(i=>i.id===editingId);if(!item)return closeModal('editItemModal');
   const value=key=>document.getElementById('editItem'+key).value.trim(),name=value('Name'),itemNumber=value('Number');
   if(!name||!itemNumber)return notify('أدخل اسم الصنف ورقمه');
   if(db.items.some(other=>other.id!==item.id&&productNumber(other).toLocaleLowerCase()===itemNumber.toLocaleLowerCase()))return notify('رقم الصنف مستخدم بالفعل، أدخل رقمًا آخر');
   const number2=readNumber2('editItemNumber2',itemNumber,item);if(number2===null)return;
   const altCodes=readAltCodes('editItemAlt',item);if(!altCodes)return;
+  if(value('Qty')===''){document.getElementById('editItemQty').focus();return notify('اكتب الكمية')}
+  // ما لم يغيّره المستخدم يبقى كما هو الآن، فقد يكون تغيّر من جهاز آخر والنافذة مفتوحة
+  const qty=Number(value('Qty')),cost=Number(value('Cost')||0),newQty=qty!==editItemStart.qty,newCost=cost!==editItemStart.cost,oldQty=Number(item.qty||0);
+  if(newQty&&!(qty>=0)||newCost&&!(cost>=0))return notify('الكمية والتكلفة لا تكون أقل من صفر');
+  if((newQty||newCost)&&!adminReady&&allowed!==true){
+    if(!db.lock)return notify('حدد كلمة سر من صفحة «الضبط» أولًا، وبعدها غيّر الكمية أو التكلفة');
+    return askPage(`تغيير ${[newQty&&'كمية',newCost&&'تكلفة'].filter(Boolean).join(' و')} «${item.name}» بكلمة سر الضبط`,()=>saveItemEdit(true));
+  }
   item.altCodes=altCodes;item.number2=number2;
   // الاسم القديم يبقى معروفًا حتى تظل المرتجعات مرتبطة بالفواتير السابقة
   if(name!==item.name)item.aliases=[...new Set([...(item.aliases||[]),item.name])];
-  Object.assign(item,{name,itemNumber,model:value('Model'),price:Number(value('Price')||0),cost:Number(value('Cost')||0),qty:Number(value('Qty')||0),minQty:value('Min')===''?opt('minQty'):Number(value('Min'))});
-  closeModal('editItemModal');save();notify(`تم حفظ تعديل «${name}»`);
+  Object.assign(item,{name,itemNumber,model:value('Model'),price:Number(value('Price')||0),...(newCost?{cost}:{}),...(newQty?{qty}:{}),minQty:value('Min')===''?opt('minQty'):Number(value('Min'))});
+  closeModal('editItemModal');save();notify(`تم حفظ تعديل «${name}»${newQty?`، الكمية من ${oldQty} إلى ${qty}`:''}`);
 }
 function contactHasMoves(id){return db.invoices.some(i=>i.customerId===id)||db.purchases.some(p=>p.supplierId===id)||db.collections.some(c=>c.customerId===id)||db.vouchers.some(v=>v.contactId===id)||db.quotes.some(q=>q.customerId===id)||db.orders.some(o=>o.customerId===id)}
 function editContact(id){
