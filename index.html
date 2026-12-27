@@ -372,6 +372,7 @@
   <section id="statement" class="page">
     <div class="box"><h2>كشف حساب عميل أو مورد</h2><div class="grid">
       <div class="field"><label>العميل أو المورد</label><select id="statementContact" onchange="renderStatement()"></select></div>
+      <div class="field"><label for="statementView">المعروض</label><select id="statementView" onchange="renderStatement()"><option value="all">كل الحركات</option><option value="paid">الدفعات فقط</option></select></div>
       <div class="field"><label>من تاريخ</label><input id="statementFrom" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 01/01/2026"></div>
       <div class="field"><label>إلى تاريخ</label><input id="statementTo" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 31/01/2026"></div>
       <button class="btn btn-primary" onclick="renderStatement()">عرض الكشف</button>
@@ -894,6 +895,13 @@ function exportStatementExcel(){
   renderStatement();
   if(!lastStatement?.rows.length)return notify('لا توجد حركات في كشف الحساب لتصديرها');
   const {id,from,to,rows:moves,openingBalance}=lastStatement,name=contactName(id),showDate=key=>key.split('-').reverse().join('/');
+  if(paidView()){
+    const list=paidList(moves);if(!list.length)return notify('لا توجد دفعات لتصديرها');
+    downloadExcel([{name:'الدفعات',rows:[excelRow([`دفعات: ${name}`],'title'),excelRow([from||to?`الفترة: ${from?showDate(from):'البداية'} إلى ${to?showDate(to):'اليوم'}`:'الفترة: كامل الحساب'],'title'),excelRow(['م','التاريخ','المبلغ','طريقة الدفع','البيان','مجموع المدفوع'],'head'),
+      ...list.map(r=>{const holder=document.createElement('div');holder.innerHTML=r.note;return excelRow([r.no,r.when,excelMoney(r.paid),r.paidWay,holder.textContent,excelMoney(r.total)])}),
+      excelRow(['الإجمالي','',excelMoney(list[list.length-1].total),'','',''],'total')],freeze:3,widths:[60,90,110,110,260,120]}],`دفعات-${name}-${localDateKey()}.xls`);
+    return notify('تم تصدير الدفعات بصيغة Excel.');
+  }
   let balance=openingBalance;
   const rows=[
     excelRow([`كشف حساب: ${name}`],'title'),
@@ -2941,11 +2949,11 @@ function renderVouchers(){
 // كل حركات الطرف مرتبة من الأقدم للأحدث، لكشف الحساب والإيصالات
 function accountRows(id){
   const rows=[];
-  db.invoices.filter(i=>i.customerId===id).forEach(i=>rows.push({date:i.date,dateKey:entryDateKey(i),createdAt:i.createdAt,invoiceId:i.id,desc:`${i.type==='sale'?'فاتورة بيع':'مرتجع'} رقم ${i.id}${i.type==='return'?` (${returnRestocks(i)?'سليم':'هالك'})`:''}${i.type==='sale'?(i.payment==='cash'?' (نقدي — مدفوعة)':i.paid?` (مدفوع منها ${money(i.paid)})`:' (آجل)'):''}${i.discount?` — بعد خصم ${money(i.discount)}`:''}<br>${invoiceItemNamesHtml(i)}`,debit:i.type==='sale'?i.total:0,credit:i.type==='return'?Math.abs(i.total):invoicePaid(i),paid:invoicePaid(i)}));
-  db.purchases.filter(p=>p.supplierId===id).forEach(p=>rows.push({date:p.date,dateKey:p.dateKey,createdAt:p.createdAt,purchaseId:p.id,desc:`فاتورة شراء رقم ${p.id}${p.supplierRef?` (مورد: ${escapeHtml(p.supplierRef)})`:''}${p.paid?` — مدفوع منها ${money(p.paid)}`:''}<br>${invoiceItemNamesHtml(p)}`,debit:p.paid,credit:p.total,paid:p.paid}));
-  db.collections.filter(c=>c.customerId===id).forEach(c=>rows.push({date:c.date,dateKey:entryDateKey(c),createdAt:c.createdAt,receipt:{kind:'collection',id:c.id},desc:c.note?escapeHtml(c.note):'تحصيل رصيد آجل',debit:0,credit:c.amount,paid:c.amount}));
+  db.invoices.filter(i=>i.customerId===id).forEach(i=>rows.push({date:i.date,dateKey:entryDateKey(i),createdAt:i.createdAt,invoiceId:i.id,desc:`${i.type==='sale'?'فاتورة بيع':'مرتجع'} رقم ${i.id}${i.type==='return'?` (${returnRestocks(i)?'سليم':'هالك'})`:''}${i.type==='sale'?(i.payment==='cash'?' (نقدي — مدفوعة)':i.paid?` (مدفوع منها ${money(i.paid)})`:' (آجل)'):''}${i.discount?` — بعد خصم ${money(i.discount)}`:''}<br>${invoiceItemNamesHtml(i)}`,debit:i.type==='sale'?i.total:0,credit:i.type==='return'?Math.abs(i.total):invoicePaid(i),paid:invoicePaid(i),paidWay:channelName(i),paidNote:`مع فاتورة بيع رقم ${i.id}`}));
+  db.purchases.filter(p=>p.supplierId===id).forEach(p=>rows.push({date:p.date,dateKey:p.dateKey,createdAt:p.createdAt,purchaseId:p.id,desc:`فاتورة شراء رقم ${p.id}${p.supplierRef?` (مورد: ${escapeHtml(p.supplierRef)})`:''}${p.paid?` — مدفوع منها ${money(p.paid)}`:''}<br>${invoiceItemNamesHtml(p)}`,debit:p.paid,credit:p.total,paid:p.paid,paidWay:channelName(p),paidNote:`مع فاتورة شراء رقم ${p.id}`}));
+  db.collections.filter(c=>c.customerId===id).forEach(c=>rows.push({date:c.date,dateKey:entryDateKey(c),createdAt:c.createdAt,receipt:{kind:'collection',id:c.id},desc:c.note?escapeHtml(c.note):'تحصيل رصيد آجل',debit:0,credit:c.amount,paid:c.amount,paidWay:channelName(c),undated:c.undated}));
   const payType=db.contacts.find(c=>c.id===id)?.type==='supplier'?'payment':'receipt';
-  db.vouchers.filter(v=>v.contactId===id).forEach(v=>rows.push({[v.type===payType?'paid':'refund']:v.opening?0:v.amount,date:v.date,dateKey:entryDateKey(v),createdAt:v.createdAt,receipt:v.opening?null:{kind:'voucher',id:v.id},desc:escapeHtml(v.note||'سند '+(v.type==='receipt'?'قبض':'صرف')),debit:v.type==='payment'?v.amount:0,credit:v.type==='receipt'?v.amount:0}));
+  db.vouchers.filter(v=>v.contactId===id).forEach(v=>rows.push({[v.type===payType?'paid':'refund']:v.opening?0:v.amount,paidWay:channelName(v),date:v.date,dateKey:entryDateKey(v),createdAt:v.createdAt,receipt:v.opening?null:{kind:'voucher',id:v.id},desc:escapeHtml(v.note||'سند '+(v.type==='receipt'?'قبض':'صرف')),debit:v.type==='payment'?v.amount:0,credit:v.type==='receipt'?v.amount:0}));
   rows.sort((a,b)=>(a.dateKey||'').localeCompare(b.dateKey||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
   return rows;
 }
@@ -2956,6 +2964,13 @@ function paidLines(id,rows,period){
   if(sum('refund'))lines.push({side:supplier?'credit':'debit',amount:sum('refund'),label:supplier?'مبالغ استلمناها من المورد':'مبالغ صُرفت للعميل'});
   return lines;
 }
+// كل دفعة وحدها بتاريخها، من الأقدم للأحدث، ومعها مجموع المدفوع حتى يومها
+function paidList(rows){
+  let total=0;
+  return rows.filter(row=>row.paid>0).map((row,index)=>({...row,no:index+1,when:row.undated?'بدون تاريخ':docDate(row),note:row.paidNote||row.desc,total:total=round2(total+row.paid)}));
+}
+function paidView(){return document.getElementById('statementView').value==='paid'}
+function setStatementView(view){document.getElementById('statementView').value=view;renderStatement()}
 function renderStatement(){
   lastStatement=null;
   const id=Number(document.getElementById('statementContact').value||db.contacts[0]?.id);if(!id)return;
@@ -2971,7 +2986,12 @@ function renderStatement(){
   const openingBalance=balance;
   const rowsToDisplay=[...(from?[{opening:true,date:from,desc:'الرصيد الافتتاحي قبل الفترة',debit:0,credit:0}]:[]),...statementRows];
   lastStatement={id,from,to,rows:rowsToDisplay,openingBalance};
-  document.getElementById('statementResult').innerHTML=rowsToDisplay.length?`<table><thead><tr><th>التاريخ</th><th>البيان / تفاصيل الفاتورة</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>إجراءات</th></tr></thead><tbody>${rowsToDisplay.map(r=>{if(!r.opening)balance+=r.debit-r.credit;return `<tr><td>${r.opening?'—':escapeHtml(docDate(r))}</td><td>${r.desc}</td><td>${money(r.debit)}</td><td>${money(r.credit)}</td><td>${money(balance)}</td><td>${r.invoiceId?`<div class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${r.invoiceId})">عرض</button><button class="btn btn-dark btn-sm" onclick="printInvoiceById(${r.invoiceId})">طباعة الفاتورة</button></div>`:r.purchaseId?`<button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${r.purchaseId})">عرض</button>`:r.receipt?`<button class="btn btn-dark btn-sm" onclick="openReceipt('${r.receipt.kind}',${r.receipt.id})">إيصال</button>`:'-'}</td></tr>`}).reverse().join('')}</tbody></table>${paidLines(id,statementRows,from||to).map(line=>`<div class="total paid-total"><strong>${line.label}</strong><strong>${money(line.amount)}</strong></div>`).join('')}<div class="total balance-total"><strong>${from||to?`الرصيد الختامي للفترة${from?` من ${docDate({dateKey:from})}`:''}${to?` إلى ${docDate({dateKey:to})}`:''}`:'الرصيد النهائي'}</strong><strong>${statementTotal(id,balance)}</strong></div>`:`<div class="empty">${openingBalance?`لا توجد حركات ضمن الفترة. الرصيد قبلها: ${money(openingBalance)}`:'لا توجد حركات لهذا الطرف في الفترة المحددة'}</div>`;
+  if(paidView()){
+    const list=paidList(statementRows);
+    document.getElementById('statementResult').innerHTML=(list.length?`<table class="paid-table"><thead><tr><th>م</th><th>التاريخ</th><th>المبلغ</th><th>طريقة الدفع</th><th>البيان</th><th>مجموع المدفوع</th><th>إجراءات</th></tr></thead><tbody>${list.map(r=>`<tr><td>${r.no}</td><td>${escapeHtml(r.when)}</td><td class="num"><strong>${money(r.paid)}</strong></td><td>${r.paidWay}</td><td>${r.note}</td><td class="num">${money(r.total)}</td><td>${r.invoiceId?`<button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${r.invoiceId})">عرض</button>`:r.purchaseId?`<button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${r.purchaseId})">عرض</button>`:`<button class="btn btn-dark btn-sm" onclick="openReceipt('${r.receipt.kind}',${r.receipt.id})">إيصال</button>`}</td></tr>`).reverse().join('')}</tbody></table>`:`<div class="empty">لا توجد دفعات ${from||to?'في الفترة المحددة':'مسجلة لهذا الطرف'}</div>`)+(list.length?paidLines(id,statementRows,from||to).map(line=>`<div class="total paid-total"><strong>${line.label}</strong><strong>${money(line.amount)}</strong></div>`).join(''):'');
+    return;
+  }
+  document.getElementById('statementResult').innerHTML=rowsToDisplay.length?`<table><thead><tr><th>التاريخ</th><th>البيان / تفاصيل الفاتورة</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>إجراءات</th></tr></thead><tbody>${rowsToDisplay.map(r=>{if(!r.opening)balance+=r.debit-r.credit;return `<tr><td>${r.opening?'—':escapeHtml(docDate(r))}</td><td>${r.desc}</td><td>${money(r.debit)}</td><td>${money(r.credit)}</td><td>${money(balance)}</td><td>${r.invoiceId?`<div class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${r.invoiceId})">عرض</button><button class="btn btn-dark btn-sm" onclick="printInvoiceById(${r.invoiceId})">طباعة الفاتورة</button></div>`:r.purchaseId?`<button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${r.purchaseId})">عرض</button>`:r.receipt?`<button class="btn btn-dark btn-sm" onclick="openReceipt('${r.receipt.kind}',${r.receipt.id})">إيصال</button>`:'-'}</td></tr>`}).reverse().join('')}</tbody></table>${paidLines(id,statementRows,from||to).map(line=>`<div class="total paid-total"><strong>${line.label}</strong><strong>${money(line.amount)}</strong></div>`).join('')}<button type="button" class="btn btn-dark no-print" style="margin:4px 0 8px" onclick="setStatementView('paid')">عرض كل دفعة بتاريخها</button><div class="total balance-total"><strong>${from||to?`الرصيد الختامي للفترة${from?` من ${docDate({dateKey:from})}`:''}${to?` إلى ${docDate({dateKey:to})}`:''}`:'الرصيد النهائي'}</strong><strong>${statementTotal(id,balance)}</strong></div>`:`<div class="empty">${openingBalance?`لا توجد حركات ضمن الفترة. الرصيد قبلها: ${money(openingBalance)}`:'لا توجد حركات لهذا الطرف في الفترة المحددة'}</div>`;
 }
 function showFullStatement(){document.getElementById('statementFrom').value='';document.getElementById('statementTo').value='';renderStatement()}
 function clearStatementDates(){showFullStatement()}
@@ -3182,7 +3202,7 @@ function paySupplier(id){
   document.getElementById('voucherNote').value='سداد للمورد';
   document.getElementById('voucherAmount').focus();
 }
-function showSupplierStatement(id){goPage('statement');document.getElementById('statementContact').value=String(id);showFullStatement()}
+function showSupplierStatement(id){goPage('statement');document.getElementById('statementContact').value=String(id);document.getElementById('statementView').value='all';showFullStatement()}
 function buyItem(id){
   goPage('purchases');
   document.getElementById('purchaseItemSearch').value='';
@@ -4935,7 +4955,7 @@ function printStatement(){
   renderStatement();
   if(!lastStatement?.rows.length)return notify('لا توجد حركات في كشف الحساب لطباعتها');
   const {id,from,to}=lastStatement;
-  printSheet(`كشف حساب: ${contactName(id)}`,from||to?`الفترة ${from?`من ${docDate({dateKey:from})} `:''}${to?`إلى ${docDate({dateKey:to})}`:''}`:'كامل الحساب',document.getElementById('statementResult').innerHTML);
+  printSheet(`${paidView()?'كشف الدفعات':'كشف حساب'}: ${contactName(id)}`,from||to?`الفترة ${from?`من ${docDate({dateKey:from})} `:''}${to?`إلى ${docDate({dateKey:to})}`:''}`:'كامل الحساب',document.getElementById('statementResult').innerHTML);
 }
 
 /* ===== البحث السريع والاختصارات ===== */
