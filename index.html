@@ -515,6 +515,7 @@
       <div class="box">
         <div class="box-head"><h2>حذف وتعديل</h2></div>
         <div class="admin-pick"><div class="field"><label for="adminKind">النوع</label><select id="adminKind" onchange="adminField('adminSearch').value='';renderAdminList()"></select></div><div class="field"><label for="adminSearch">بحث</label><input id="adminSearch" type="search" autocomplete="off" placeholder="الاسم أو الرقم أو التاريخ" oninput="renderAdminList()"></div></div>
+        <p class="hint" style="margin:0 0 4px">زر «التاريخ» يغيّر تاريخ الفاتورة أو الدفعة فقط، والمبلغ والرصيد كما هما.</p>
         <div id="adminList"></div>
       </div>
       <div class="box" id="trashBox">
@@ -665,6 +666,7 @@
 
 <dialog id="secretDialog" aria-labelledby="secretLabel"><form method="dialog"><div class="field"><label id="secretLabel" for="secretText">الملف مقفول. اكتب كلمة سر النسخ</label><input id="secretText" type="password" dir="ltr" autocomplete="off"></div><div class="modal-actions"><button class="btn btn-primary" value="yes">فتح الملف</button><button class="btn btn-dark" value="no">إلغاء</button></div></form></dialog>
 <dialog id="installDialog" aria-labelledby="installTitle"><h2 id="installTitle" style="margin-top:0">تثبيت البرنامج كتطبيق</h2><ol id="installSteps" style="padding-inline-start:20px;line-height:2"></ol><form method="dialog" class="modal-actions"><button class="btn btn-primary">تم</button></form></dialog>
+<dialog id="dateDialog" aria-labelledby="dateDialogTitle" onclose="dateOpened=null;typedSinceSave=false"><h2 id="dateDialogTitle" style="margin:0 0 6px;font-size:1.1rem"></h2><p id="dateDialogText" class="hint" style="margin:0 0 14px"></p><form onsubmit="saveDate(event)"><div class="field"><label for="dateNew">التاريخ الجديد</label><input id="dateNew" type="date"></div><div class="modal-actions"><button type="button" class="btn btn-dark" onclick="this.closest('dialog').close()">إلغاء</button><button type="submit" class="btn btn-success">حفظ التاريخ</button></div></form></dialog>
 <dialog id="pageDialog" aria-labelledby="pageDialogTitle"><form onsubmit="openLockedPage(event)"><div class="field"><label id="pageDialogTitle" for="pagePassword"></label><input id="pagePassword" type="password" dir="ltr" autocomplete="off"></div><div class="modal-actions"><button type="button" class="btn btn-dark" onclick="document.getElementById('pagePassword').value='';this.closest('dialog').close()">إلغاء</button><button type="submit" class="btn btn-primary" id="pageOpenButton">فتح</button></div></form></dialog>
 <dialog id="askDialog" aria-labelledby="askText"><p id="askText"></p><form method="dialog" class="modal-actions"><button class="btn btn-dark" value="no" autofocus>إلغاء</button><button class="btn" id="askOk" value="yes"></button></form></dialog>
 <dialog id="searchDialog" aria-label="بحث سريع"><input id="searchInput" type="search" autocomplete="off" aria-label="بحث" placeholder="اكتب اسم صنف، رقم قطعة، باركود، عميل، أو رقم فاتورة"><div id="searchResults"></div></dialog>
@@ -3894,7 +3896,7 @@ function docLines(record){
     return {name:line.itemName||'-',number:line.itemNumber||productNumber(item||{id:line.itemId}),code:line.itemCode||item?.code||'-',model:line.itemModel||item?.model||'-',qty:line.qty,price:docMoney(record.fx?line.yuan:line.price).replace(' '+opt('currency'),''),total:docMoney(Math.abs(record.fx?line.yuanTotal:line.total)).replace(' '+opt('currency'),'')};
   });
 }
-function docTime(record){return record.createdAt&&!record.historicalImport?new Date(record.createdAt).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}).replace('AM','ص').replace('PM','م'):''}
+function docTime(record){return record.createdAt&&!record.historicalImport&&(!entryDateKey(record)||entryDateKey(record)===localDateKey(new Date(record.createdAt)))?new Date(record.createdAt).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}).replace('AM','ص').replace('PM','م'):''}
 function invoiceDoc(invoice){
   const isReturn=invoice.type==='return',contact=db.contacts.find(c=>c.id===invoice.customerId);
   const meta=[['التاريخ',docDate(invoice)]];
@@ -4660,19 +4662,49 @@ const ADMIN_LISTS={
   quotes:['الفواتير المبدئية',()=>[...db.quotes].reverse().map(q=>({id:q.id,title:`${quoteNumber(q)} — ${contactName(q.customerId)}`,sub:`${docDate(q)}، ${quoteInvoice(q)?'تم ترحيلها':'لم تُرحّل'}`,value:money(q.total)})),id=>deleteQuote(id)],
   orders:['الطلبيات',()=>[...db.orders].reverse().map(o=>({id:o.id,title:`${orderNumber(o)} — ${orderWho(o)}`,sub:`${docDate(o)}، ${o.items.map(line=>line.itemName).join('، ')}`,value:'',blocked:db.transit.some(t=>t.orderId===o.id)})),id=>deleteOrder(id)],
   purchases:['فواتير الشراء',()=>[...db.purchases].reverse().map(p=>({id:p.id,title:`رقم ${p.id} — ${contactName(p.supplierId)}`,sub:`${docDate(p)}، ${invoiceItemNames(p)}`,value:money(p.total)})),id=>deletePurchase(id)],
-  collections:['التحصيلات من العملاء',()=>[...db.collections].reverse().map(c=>({id:c.id,title:`رقم ${c.id} — ${contactName(c.customerId)}`,sub:docDate(c),value:money(c.amount)})),id=>deleteCollection(id)],
+  collections:['دفعات العملاء (التحصيلات)',()=>[...db.collections].reverse().map(c=>({id:c.id,title:`رقم ${c.id} — ${contactName(c.customerId)}`,sub:`${c.undated?'بدون تاريخ':docDate(c)}${c.note?`، ${c.note}`:''}`,value:money(c.amount)})),id=>deleteCollection(id)],
   vouchers:['سندات القبض والصرف',()=>[...db.vouchers].reverse().map(v=>({id:v.id,title:`${v.opening?'رصيد سابق':v.type==='receipt'?'قبض':'صرف'} رقم ${v.id} — ${contactName(v.contactId)}`,sub:`${docDate(v)}${v.note?`، ${v.note}`:''}`,value:money(v.amount)})),id=>deleteVoucher(id)],
   expenses:['المصروفات',()=>[...db.expenses].sort((a,b)=>b.dateKey.localeCompare(a.dateKey)||b.id-a.id).map(x=>({id:x.id,title:x.category,sub:`${docDate(x)}${x.note?`، ${x.note}`:''}`,value:money(x.amount)})),id=>deleteExpense(id)],
   cashMoves:['حركات الخزنة اليوم',()=>[...db.cashMoves].filter(m=>m.dateKey===localDateKey()).reverse().map(m=>({id:m.id,title:m.type==='in'?'إضافة للخزنة':'سحب من الخزنة',sub:`${docDate(m)}${m.note?`، ${m.note}`:''}`,value:money(m.amount)})),id=>deleteCashMove(id)],
   papers:['فواتير الورق المصورة',()=>[...db.papers].sort(paperOrder).map(p=>({id:p.id,title:paperName(p),sub:`${docDate(p)}${p.number?`، رقم ${p.number}`:''}`,value:p.total?money(p.total):''})),id=>deletePaper(id)]
 };
 let adminRows=[];
+/* تعديل التاريخ وحده: لا يغيّر مبلغًا ولا مخزونًا. الخزنة تُحسب بوقت التسجيل فلا يتغير يوم تم جرده */
+const DATE_KINDS={sales:'invoices',returns:'invoices',quotes:'quotes',orders:'orders',purchases:'purchases',collections:'collections',vouchers:'vouchers',expenses:'expenses',papers:'papers'};
+const GUESSED_DATE='التاريخ تقديري، غير مكتوب في الكشف';
+let dateOpened=null;
+function openDate(index){
+  const row=adminRows[index],list=DATE_KINDS[adminField('adminKind').value],record=row&&db[list]?.find(entry=>entry.id===row.id);if(adminBlocked()||!record)return;
+  const key=entryDateKey(record),input=adminField('dateNew');
+  dateOpened={list,id:record.id,made:record.createdAt,key,title:row.title};
+  adminField('dateDialogTitle').textContent=`تعديل التاريخ: ${row.title}`;
+  adminField('dateDialogText').textContent=`${row.value?`المبلغ ${row.value}. `:''}التاريخ الآن: ${record.undated||!key?'بدون تاريخ':docDate(record)}`;
+  input.max=localDateKey();input.value=key;adminField('dateDialog').showModal();const text=adminField('dateNewText');text.focus();text.select();
+}
+async function saveDate(event){
+  event.preventDefault();if(adminBlocked()||!dateOpened)return;
+  const opened=dateOpened,find=()=>{const record=db[opened.list].find(entry=>entry.id===opened.id&&entry.createdAt===opened.made);return record&&entryDateKey(record)===opened.key?record:null},changed='هذه الحركة تغيّرت من جهاز آخر. أغلق النافذة وافتحها من جديد.';
+  let record=find();if(!record)return notify(changed);
+  const key=adminField('dateNew').value;if(!key)return notify('اكتب التاريخ بالأرقام: يوم ثم شهر ثم سنة، مثل 26122026');
+  if(key>localDateKey())return notify('التاريخ لا يتجاوز اليوم');
+  if(key===opened.key&&!record.undated&&!String(record.note||'').includes(GUESSED_DATE))return adminField('dateDialog').close();
+  if(opened.list==='invoices'){
+    const sale=record.type==='return'&&db.invoices.find(entry=>entry.id===Number(record.returnSourceInvoiceId)),back=record.type==='sale'&&db.invoices.find(entry=>entry.type==='return'&&Number(entry.returnSourceInvoiceId)===record.id&&entryDateKey(entry)<key);
+    const odd=sale&&key<entryDateKey(sale)?`المرتجع سيكون قبل فاتورة البيع رقم ${sale.id} (${docDate(sale)}).`:back?`الفاتورة ستكون بعد المرتجع رقم ${back.id} (${docDate(back)}).`:'';
+    if(odd&&!await ask(`${odd}\nهل تريد حفظ هذا التاريخ؟`))return;
+    record=find();if(!record||dateOpened!==opened)return notify(changed);
+  }
+  const [y,m,d]=key.split('-').map(Number);record.dateKey=key;if('date' in record)record.date=new Date(y,m-1,d).toLocaleDateString('ar-EG');
+  delete record.undated;if(record.note===GUESSED_DATE)delete record.note;
+  if(opened.list==='invoices')record.editedAt=new Date().toISOString();
+  adminField('dateDialog').close();save();notify(`تم حفظ التاريخ ${docDate(record)}: ${opened.title}`);
+}
 function adminDelete(index){const row=adminRows[index];if(row)ADMIN_LISTS[adminField('adminKind').value][2](row.id)}
 function renderAdminList(){
   if(!adminReady){adminRows=[];adminField('adminList').innerHTML='';return}
   const query=normalizeSearch(adminField('adminSearch').value),all=ADMIN_LISTS[adminField('adminKind').value][1](),found=all.filter(row=>normalizeSearch(`${row.title} ${row.sub} ${row.value}`).includes(query));
   adminRows=found.slice(0,40);
-  adminField('adminList').innerHTML=adminRows.length?adminRows.map((row,index)=>`<div class="quote-row"><div class="quote-info"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.sub)}</small></div>${row.value?`<strong class="quote-total">${row.value}</strong>`:''}<div class="actions">${row.bill?`<button type="button" class="btn btn-dark btn-sm" onclick="editBill(${row.id})">تعديل</button>`:''}${row.edit?`<button type="button" class="btn btn-dark btn-sm" onclick="editItem(${row.id})">تعديل الكمية والتكلفة</button>`:''}<button type="button" class="btn btn-danger btn-sm" onclick="adminDelete(${index})"${row.blocked?' disabled':''}>حذف</button></div></div>`).join('')+(found.length>40?`<p class="hint" style="margin:12px 0 0">يظهر أول 40 من ${found.length}. اكتب في البحث للوصول للباقي.</p>`:''):`<div class="empty">${all.length?'لا توجد نتائج مطابقة':'لا يوجد شيء هنا'}</div>`;
+  adminField('adminList').innerHTML=adminRows.length?adminRows.map((row,index)=>`<div class="quote-row"><div class="quote-info"><strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.sub)}</small></div>${row.value?`<strong class="quote-total">${row.value}</strong>`:''}<div class="actions">${row.bill?`<button type="button" class="btn btn-dark btn-sm" onclick="editBill(${row.id})">تعديل</button>`:''}${row.edit?`<button type="button" class="btn btn-dark btn-sm" onclick="editItem(${row.id})">تعديل الكمية والتكلفة</button>`:''}${DATE_KINDS[adminField('adminKind').value]?`<button type="button" class="btn btn-dark btn-sm" onclick="openDate(${index})">التاريخ</button>`:''}<button type="button" class="btn btn-danger btn-sm" onclick="adminDelete(${index})"${row.blocked?' disabled':''}>حذف</button></div></div>`).join('')+(found.length>40?`<p class="hint" style="margin:12px 0 0">يظهر أول 40 من ${found.length}. اكتب في البحث للوصول للباقي.</p>`:''):`<div class="empty">${all.length?'لا توجد نتائج مطابقة':'لا يوجد شيء هنا'}</div>`;
 }
 function renderAdmin(){
   const show=(id,on)=>adminField(id).style.display=on?'':'none',first=!db.lock;
