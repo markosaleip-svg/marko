@@ -843,7 +843,7 @@ const vault=(()=>{
   const token=`${Date.now()}-${Math.random().toString(36).slice(2)}`,mem=new Map(),dirty=new Set(),channel='BroadcastChannel' in window?new BroadcastChannel('accounting_data'):null;
   const main='accounting_system_v2',before='before_move';
   let base=null,legacy=false,running=false,idle=[],retry=0,onSeen=null,onLeft=null,claimed=false;
-  const api={closed:false,failed:null,stray:null,get waiting(){return !legacy&&(running||dirty.size>0)}};
+  const api={asking:false,patience:8000,closed:false,failed:null,stray:null,get waiting(){return !legacy&&(running||dirty.size>0)}};
   const timed=(promise,ms)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),ms))]);
   function openBase(){
     return new Promise((resolve,reject)=>{
@@ -867,7 +867,11 @@ const vault=(()=>{
     action.hidden=!button;action.textContent=button;action.onclick=run;box.oncancel=event=>event.preventDefault();box.onclose=()=>{if(box.dataset.on)box.showModal()};
     box.dataset.on='1';if(!box.open)box.showModal();
   }
-  function hide(){const box=document.getElementById('vaultScreen');delete box.dataset.on;box.close()}
+  // خطوة قد تنتظر صفحة أخرى: لا تبقى بدون شرح ولا زر، وتكمل وحدها إذا انتهى الانتظار
+  function patient(promise){
+    const timer=setTimeout(()=>screen('فتح البيانات تأخر','بياناتك محفوظة. لو البرنامج مفتوح في صفحة أو نافذة أخرى أغلقها، ثم اضغط إعادة المحاولة.','إعادة المحاولة',()=>location.reload()),api.patience);
+    return promise.finally(()=>clearTimeout(timer));
+  }
   function close(){
     if(api.closed)return;api.closed=true;dirty.clear();
     screen('البرنامج مفتوح في صفحة أخرى','بياناتك محفوظة. أكمل من الصفحة الأخرى، أو ارجع لهذه الصفحة.','ارجع هنا',()=>location.reload());
@@ -905,21 +909,21 @@ const vault=(()=>{
   async function onlyPage(){
     if(!channel)return;
     channel.postMessage('who');if(!await wait(value=>onSeen=value,200))return;
-    await new Promise(resolve=>screen('البرنامج مفتوح في صفحة أخرى','يعمل في صفحة واحدة حتى لا تتعارض البيانات. لو كتبت فاتورة هناك ولم تحفظها، احفظها أولًا.','افتحه هنا',resolve));
-    hide();channel.postMessage('leave');await wait(value=>onLeft=value,2000);
+    api.asking=true;await new Promise(resolve=>screen('البرنامج مفتوح في صفحة أخرى','يعمل في صفحة واحدة حتى لا تتعارض البيانات. لو كتبت فاتورة هناك ولم تحفظها، احفظها أولًا.','افتحه هنا',resolve));
+    api.asking=false;screen('جارٍ فتح بياناتك...','');channel.postMessage('leave');await wait(value=>onLeft=value,2000);
   }
   const oldValues=()=>VAULT_KEYS.map(key=>[key,localStorage.getItem(key)]).filter(([,value])=>value!==null);
   const dropOld=()=>VAULT_KEYS.forEach(key=>localStorage.removeItem(key));
   // النقل مرة واحدة: كتابة في معاملة واحدة، ثم قراءة ومطابقة، ثم حذف القديم
   async function open(){
-    try{await timed(openBase(),8000);if(localStorage.getItem(VAULT_FLAG)!=='1')await change(store=>{store.get('owner');return {}},'readonly')}
+    try{await timed(openBase(),8000);if(localStorage.getItem(VAULT_FLAG)!=='1')await patient(change(store=>{store.get('owner');return {}},'readonly'))}
     catch(error){
       if(localStorage.getItem(VAULT_FLAG)==='1')return screen('تعذر فتح البيانات','بياناتك لم تُحذف. أغلق المتصفح وافتحه مرة أخرى، ثم اضغط إعادة المحاولة.','إعادة المحاولة',()=>location.reload()),false;
       legacy=true;return true;
     }
     await onlyPage();
-    await change(store=>{store.put(token,'owner');return {}});claimed=true;channel?.postMessage('claimed');
-    let saved=await read();const old=oldValues();
+    await patient(change(store=>{store.put(token,'owner');return {}}));claimed=true;channel?.postMessage('claimed');
+    let saved=await patient(read());const old=oldValues();
     if(!saved.get('moved'))try{
       if(old.length){
         await change(store=>{
@@ -962,7 +966,7 @@ const vault=(()=>{
   });
 })();
 var appReady=(async()=>{
-  const slow=setTimeout(()=>vault.screen('جارٍ فتح بياناتك...',''),700);let opened;
+  const slow=setTimeout(()=>{if(!vault.asking)vault.screen('جارٍ فتح بياناتك...','')},700);let opened;
   try{opened=await vault.open()}
   catch(error){clearTimeout(slow);vault.screen('تعذر فتح البيانات','بياناتك لم تُحذف. جرّب مرة أخرى.','إعادة المحاولة',()=>location.reload());return new Promise(()=>{})}
   clearTimeout(slow);if(!opened)return new Promise(()=>{});
