@@ -2008,7 +2008,7 @@ function mergeData(base,local,remote){
     base.trash.filter(entry=>entry.kind===name&&mine.has(entry.record.id)&&there.has(entry.record.id)&&!out.trash.some(other=>other.id===entry.id)).forEach(entry=>undoStock(entry,1));
   });
   // حُذفت على جهاز وعُدّلت على الآخر: تبقى، ويُلغى أثر الحذف
-  out.trash.filter(entry=>trashAlive(out,entry)&&!base.trash.some(other=>other.id===entry.id)).forEach(entry=>undoStock(entry,-1));
+  out.trash.filter(entry=>trashAlive(out,entry)&&!base.trash.some(other=>other.id===entry.id)).forEach(entry=>{undoStock(entry,-1);(entry.transit||[]).forEach(part=>{if([...local.transit,...remote.transit].some(other=>other.id===part.id)&&!out.transit.some(other=>other.id===part.id))out.transit.push(part)})});
   // مرتجع جديد على فاتورة حُذفت من الجهاز الآخر: ترجع الفاتورة وأثرها على المخزون
   const invoicesNow=index(out.invoices),invoicesOld=index(base.invoices);
   [...out.invoices].forEach(record=>{
@@ -2356,7 +2356,9 @@ function initializeCloudBackupStatus(){
 }
 // أرقام الموجود في سلة المحذوفات لا تُعطى لسجل جديد، حتى ترجع بنفس رقمها
 function trashOf(kind){return (db.trash||[]).filter(entry=>entry.kind===kind).map(entry=>entry.record)}
-function nextId(list){const kind=TRASH_KINDS.find(name=>db[name]===list);return Math.max(0,...list.map(x=>x.id),...(kind?trashOf(kind).map(x=>x.id):[]))+1}
+function nextId(list){const kind=TRASH_KINDS.find(name=>db[name]===list);return Math.max(0,...list.map(x=>x.id),...(kind?trashOf(kind).map(x=>x.id):[]),...(list===db.transit?usedTransit():[]))+1}
+// أرقام بضاعة حُذفت مع طلبيتها أو ما زالت مذكورة في فاتورة شراء: لا تُستخدم من جديد
+function usedTransit(){return [...db.trash.flatMap(entry=>entry.transit||[]).map(record=>record.id),...[...db.purchases,...trashOf('purchases')].flatMap(p=>p.items||[]).flatMap(line=>line.transit||[]).map(part=>part.transitId)]}
 function nextItemId(){return Math.max(nextId(db.items),...[...db.invoices,...db.purchases,...db.quotes,...TRASH_BILLS.flatMap(trashOf)].flatMap(invoiceLines).map(line=>Number(line.itemId||0)+1))}
 function productNumber(item){return item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`}
 function legacyBarcodeForItemId(id){
@@ -4482,7 +4484,7 @@ function saveOrder(){
   const who=orderField('orderCustomer').value;
   if(!who)return notify('اختر العميل، أو «طلبية لي»');
   if(orderField('orderName').value.trim())return notify('اضغط «إضافة صنف» أولًا، أو امسح الصنف المكتوب');
-  if(!orderDraft.length)return notify('أضف صنفًا واحدًا على الأقل');
+  if(!orderDraft.length)return notify(orderEditing?'الطلبية بلا أصناف. لحذفها كلها اضغط «إلغاء»، ثم «حذف» أمامها في «الطلبيات المسجلة».':'أضف صنفًا واحدًا على الأقل');
   const values={customerId:who==='own'?0:Number(who),note:orderField('orderNote').value.trim(),items:orderDraft},old=orderEditing&&db.orders.find(order=>order.id===orderEditing);
   const order=old?Object.assign(old,values):{id:nextId(db.orders),...stamp(),...values};
   if(!old)db.orders.push(order);
@@ -4497,10 +4499,28 @@ async function editOrder(id){
 async function deleteOrder(id){
   if(adminBlocked())return;
   const order=db.orders.find(entry=>entry.id===id);if(!order)return;
-  if(orderEditing===id)return notify('الطلبية مفتوحة للتعديل الآن. احفظها أو ألغِ التعديل أولًا.');
-  if(db.transit.some(t=>t.orderId===id))return notify('تم شراء أصناف من هذه الطلبية. أرجعها أولًا من صفحة «بالطريق».');
-  if(!await ask(`حذف الطلبية ${orderNumber(order)}؟\n${orderWho(order)}${TRASH_NOTE}`))return;
-  toTrash('orders',order);db.orders=db.orders.filter(entry=>entry.id!==id);save();notify(TRASH_DONE);
+  return dropOrder(id);
+}
+// زر الحذف في صفحة الطلبيات: كلمة السر تُطلب في مكانها
+function askDropOrder(id){
+  const order=db.orders.find(entry=>entry.id===id);if(!order)return;
+  if(adminReady)return dropOrder(id);
+  if(!db.lock){goPage('admin');return notify('حدد كلمة سر للضبط أولًا، وبعدها احذف الطلبية')}
+  askPage(`حذف الطلبية ${orderNumber(order)} بكلمة سر الضبط`,()=>dropOrder(id));
+}
+// ما وصل من الطلبية دخل المخزون بفاتورة شراء، فلا تُحذف وحدها
+function orderArrived(id){return transitRows().some(row=>row.record.orderId===id&&row.arrived+row.draft>0)}
+// بضاعة الطلبية التي لم تصل تُحذف معها وترجع معها من السلة
+async function dropOrder(id){
+  const problem=()=>!db.orders.some(entry=>entry.id===id)?'الطلبية لم تعد موجودة':orderEditing===id?'الطلبية مفتوحة للتعديل الآن. احفظها أو ألغِ التعديل أولًا.':orderArrived(id)?'بضاعة من هذه الطلبية دخلت فاتورة شراء، فلا يمكن حذفها. لإلغاء الباقي: أرجعه من «بالطريق»، ثم اضغط «تعديل» وقلّل الكمية.':'';
+  if(problem())return notify(problem());
+  const shown=db.orders.find(entry=>entry.id===id),way=()=>db.transit.filter(record=>record.orderId===id),count=way().length;
+  if(!await ask(`حذف الطلبية ${orderNumber(shown)}؟\n${orderWho(shown)}، عدد الأصناف: ${shown.items.length}${count?`\nمنها بضاعة في «بالطريق» (${count})، وستُحذف معها.`:''}${TRASH_NOTE}`))return;
+  // المزامنة قد تغيّر البيانات أثناء السؤال
+  if(problem())return notify(problem());
+  const order=db.orders.find(entry=>entry.id===id),gone=way();
+  toTrash('orders',order,gone.length?{transit:gone}:{});
+  db.orders=db.orders.filter(entry=>entry.id!==id);db.transit=db.transit.filter(record=>record.orderId!==id);save();notify(TRASH_DONE);
 }
 function renderToBuy(rows=orderRows()){
   const query=normalizeSearch(orderField('buySearch').value),who=orderField('buyWho').value,open=rows.filter(row=>row.left>0);
@@ -4519,7 +4539,7 @@ function renderOrderList(rows=orderRows()){
   const query=normalizeSearch(orderField('orderSearch').value),state=orderField('orderState').value;
   const list=db.orders.map(order=>{const lines=rows.filter(row=>row.order===order);return {order,lines,done:lines.every(row=>row.arrived>=row.line.qty),all:lines.every(row=>!row.left),some:lines.some(row=>row.bought)}})
     .filter(({order,done})=>(state==='all'||(state==='done')===done)&&normalizeSearch(`${orderNumber(order)} ${order.id} ${orderWho(order)} ${order.note||''} ${order.items.map(line=>`${line.itemName} ${line.itemNumber}`).join(' ')}`).includes(query)).reverse();
-  orderField('orderList').innerHTML=list.length?list.map(({order,lines,done,all,some})=>`<div class="quote-row"><div class="quote-info"><strong>${escapeHtml(orderWho(order))}</strong> <span class="badge ${done?'good':some?'credit':'balance'}">${done?'وصلت كلها':all?'تم شراؤها كلها':some?'تم شراء جزء منها':'لم يتم الشراء'}</span><small><bdi>${orderNumber(order)}</bdi>، ${docDate(order)}${order.note?`، ${escapeHtml(order.note)}`:''}</small>${lines.map(({line,bought,arrived})=>`<small>${escapeHtml(line.itemName)}: ${line.qty}${bought?` (تم شراء ${bought}${arrived?`، وصل ${arrived}`:''})`:''}${orderPriceText(line)?`، ${orderPriceText(line)}`:''}</small>`).join('')}${orderTotals(order.items)?`<small><strong>${orderTotals(order.items)}</strong></small>`:''}</div><div class="actions"><button type="button" class="btn btn-dark btn-sm" onclick="editOrder(${order.id})">تعديل</button></div></div>`).join(''):`<div class="empty">${!db.orders.length?'لا توجد طلبيات بعد':query?'لا توجد نتائج مطابقة':'لا توجد طلبيات هنا'}</div>`;
+  orderField('orderList').innerHTML=list.length?list.map(({order,lines,done,all,some})=>`<div class="quote-row"><div class="quote-info"><strong>${escapeHtml(orderWho(order))}</strong> <span class="badge ${done?'good':some?'credit':'balance'}">${done?'وصلت كلها':all?'تم شراؤها كلها':some?'تم شراء جزء منها':'لم يتم الشراء'}</span><small><bdi>${orderNumber(order)}</bdi>، ${docDate(order)}${order.note?`، ${escapeHtml(order.note)}`:''}</small>${lines.map(({line,bought,arrived})=>`<small>${escapeHtml(line.itemName)}: ${line.qty}${bought?` (تم شراء ${bought}${arrived?`، وصل ${arrived}`:''})`:''}${orderPriceText(line)?`، ${orderPriceText(line)}`:''}</small>`).join('')}${orderTotals(order.items)?`<small><strong>${orderTotals(order.items)}</strong></small>`:''}</div><div class="actions"><button type="button" class="btn btn-dark btn-sm" onclick="editOrder(${order.id})">تعديل</button><button type="button" class="btn btn-danger btn-sm" onclick="askDropOrder(${order.id})">حذف</button></div></div>`).join(''):`<div class="empty">${!db.orders.length?'لا توجد طلبيات بعد':query?'لا توجد نتائج مطابقة':'لا توجد طلبيات هنا'}</div>`;
 }
 
 function renderTransit(rows=transitRows()){
@@ -4664,7 +4684,7 @@ const ADMIN_LISTS={
   sales:['فواتير البيع',billRows('sale'),id=>deleteInvoice(id)],
   returns:['المرتجعات',billRows('return'),id=>deleteInvoice(id)],
   quotes:['الفواتير المبدئية',()=>[...db.quotes].reverse().map(q=>({id:q.id,title:`${quoteNumber(q)} — ${contactName(q.customerId)}`,sub:`${docDate(q)}، ${quoteInvoice(q)?'تم ترحيلها':'لم تُرحّل'}`,value:money(q.total)})),id=>deleteQuote(id)],
-  orders:['الطلبيات',()=>[...db.orders].reverse().map(o=>({id:o.id,title:`${orderNumber(o)} — ${orderWho(o)}`,sub:`${docDate(o)}، ${o.items.map(line=>line.itemName).join('، ')}`,value:'',blocked:db.transit.some(t=>t.orderId===o.id)})),id=>deleteOrder(id)],
+  orders:['الطلبيات',()=>[...db.orders].reverse().map(o=>({id:o.id,title:`${orderNumber(o)} — ${orderWho(o)}`,sub:`${docDate(o)}، ${o.items.map(line=>line.itemName).join('، ')}`,value:'',blocked:orderArrived(o.id)})),id=>deleteOrder(id)],
   purchases:['فواتير الشراء',()=>[...db.purchases].reverse().map(p=>({id:p.id,title:`رقم ${p.id} — ${contactName(p.supplierId)}`,sub:`${docDate(p)}، ${invoiceItemNames(p)}`,value:money(p.total)})),id=>deletePurchase(id)],
   collections:['دفعات العملاء (التحصيلات)',()=>[...db.collections].reverse().map(c=>({id:c.id,title:`رقم ${c.id} — ${contactName(c.customerId)}`,sub:`${c.undated?'بدون تاريخ':docDate(c)}${c.note?`، ${c.note}`:''}`,value:money(c.amount)})),id=>deleteCollection(id)],
   vouchers:['سندات القبض والصرف',()=>[...db.vouchers].reverse().map(v=>({id:v.id,title:`${v.opening?'رصيد سابق':v.type==='receipt'?'قبض':'صرف'} رقم ${v.id} — ${contactName(v.contactId)}`,sub:`${docDate(v)}${v.note?`، ${v.note}`:''}`,value:money(v.amount)})),id=>deleteVoucher(id)],
@@ -4825,6 +4845,7 @@ function putBack(entry){
   (entry.stock||[]).forEach(move=>{const item=stockItem(move.itemId);if(item)item.qty=round2(Number(item.qty||0)-move.qty)});
   const quote=entry.quoteId&&[...db.quotes,...trashOf('quotes')].find(other=>other.id===entry.quoteId);
   if(list.some(other=>other.id===record.id)&&Number.isFinite(record.id)){record.id=nextId(list);said+=`، برقم جديد ${record.id}`}
+  (entry.transit||[]).forEach(part=>db.transit.push({...part,orderId:record.id,id:db.transit.some(other=>other.id===part.id)?nextId(db.transit):part.id}));
   if(quote&&!quoteInvoice(quote))quote.postedInvoiceId=record.id;
   const place=Number.isFinite(record.id)?list.findIndex(other=>other.id>record.id):-1;place<0?list.push(record):list.splice(place,0,record);
   return said;
