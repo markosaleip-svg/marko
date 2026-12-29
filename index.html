@@ -386,13 +386,14 @@
     <div class="box"><h2>كشف حساب عميل أو مورد</h2><div class="grid">
       <div class="field"><label for="statementType">كشف حساب</label><select id="statementType" onchange="setStatementType(this.value);renderStatement()"><option value="customer">العملاء</option><option value="supplier">الموردون</option></select></div>
       <div class="field"><label for="statementContact" id="statementContactLabel">العميل</label><select id="statementContact" onchange="renderStatement()"></select></div>
-      <div class="field"><label for="statementView">المعروض</label><select id="statementView" onchange="renderStatement()"><option value="all">كل الحركات</option><option value="paid">الدفعات فقط</option></select></div>
+      <div class="field"><label for="statementView">المعروض</label><select id="statementView" onchange="renderStatement()"><option value="all">كل الحركات</option><option value="bills">الفواتير فقط</option><option value="paid">الدفعات فقط</option></select></div>
       <div class="field"><label for="statementYear">السنة</label><select id="statementYear" onchange="setStatementYear(this.value)"><option value="">كل السنوات</option></select></div>
       <div class="field"><label for="statementFrom">من تاريخ</label><input id="statementFrom" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 01/01/2026"></div>
       <div class="field"><label for="statementTo">إلى تاريخ</label><input id="statementTo" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 31/01/2026"></div>
       <button class="btn btn-primary" onclick="showStatement()">عرض الكشف</button>
       <button class="btn btn-success" onclick="showFullStatement();revealStatement()">كشف من أول فاتورة</button>
-      <button class="btn btn-warning" onclick="exportStatementExcel()">تصدير كشف الحساب Excel</button>
+      <button type="button" class="btn btn-success" id="statementPdf" onclick="sendStatementPdf()">إرسال PDF</button>
+      <button class="btn btn-warning" onclick="exportStatementExcel()">إرسال Excel</button>
       <button class="btn btn-dark" onclick="printStatement()">طباعة الكشف</button>
       <button class="btn btn-dark" onclick="clearStatementDates()">مسح التاريخ</button>
     </div></div>
@@ -1116,14 +1117,19 @@ function exportExcelData(){
 }
 function exportStatementExcel(){
   renderStatement();
-  if(!lastStatement?.rows.length)return notify('لا توجد حركات في كشف الحساب لتصديرها');
-  const {id,from,to,rows:moves,openingBalance}=lastStatement,name=contactName(id),yuan=isYuan(id),unit=yuan?' (المبالغ باليوان الصيني)':'',showDate=key=>key.split('-').reverse().join('/');
+  if(!lastStatement?.rows.length)return notify(billsView()?'لا توجد فواتير في هذه المدة لإرسالها':'لا توجد حركات في كشف الحساب لتصديرها');
+  if(billsView()){
+    const {id,from,to,rows:bills}=lastStatement,party=billsParty(id),sheet=party.supplier?purchasesSheet(bills):invoicesSheet(bills),cells=Array(sheet.rows[0].cells.length).fill('');
+    cells[0]=`إجمالي الفواتير (${bills.length})`;cells[party.supplier?9:11]=excelMoney(round2(bills.reduce((sum,bill)=>sum+bill.total,0)));
+    sheet.rows=[excelRow([`فواتير: ${party.name}`],'title'),excelRow([periodText(from,to)],'title'),...sheet.rows,excelRow(cells,'total')];sheet.freeze=3;
+    return sendExcel([sheet],`فواتير-${party.name}-${localDateKey()}.xls`);
+  }  const {id,from,to,rows:moves,openingBalance}=lastStatement,name=contactName(id),yuan=isYuan(id),unit=yuan?' (المبالغ باليوان الصيني)':'',showDate=key=>key.split('-').reverse().join('/');
   if(paidView()){
     const list=paidList(moves);if(!list.length)return notify('لا توجد دفعات لتصديرها');
-    downloadExcel([{name:'الدفعات',rows:[excelRow([`دفعات: ${name}${unit}`],'title'),excelRow([from||to?`الفترة: ${from?showDate(from):'البداية'} إلى ${to?showDate(to):'اليوم'}`:'الفترة: كامل الحساب'],'title'),excelRow(['م','التاريخ','المبلغ','طريقة الدفع','البيان','مجموع المدفوع'],'head'),
+    sendExcel([{name:'الدفعات',rows:[excelRow([`دفعات: ${name}${unit}`],'title'),excelRow([from||to?`الفترة: ${from?showDate(from):'البداية'} إلى ${to?showDate(to):'اليوم'}`:'الفترة: كامل الحساب'],'title'),excelRow(['م','التاريخ','المبلغ','طريقة الدفع','البيان','مجموع المدفوع'],'head'),
       ...list.map(r=>{const holder=document.createElement('div');holder.innerHTML=r.note;return excelRow([r.no,r.when,excelMoney(r.paid),r.paidWay,holder.textContent,excelMoney(r.total)])}),
       excelRow(['الإجمالي','',excelMoney(list[list.length-1].total),'','',''],'total')],freeze:3,widths:[60,90,110,110,260,120]}],`دفعات-${name}-${localDateKey()}.xls`);
-    return notify('تم تصدير الدفعات بصيغة Excel.');
+    return;
   }
   let balance=openingBalance;
   const rows=[
@@ -1142,8 +1148,27 @@ function exportStatementExcel(){
   const sum=key=>round2(moves.reduce((total,move)=>total+Number(move[key]||0),0));
   paidLines(id,moves,from||to).forEach(line=>rows.push(excelRow([line.label,'','','','','','','','',line.side==='debit'?excelMoney(line.amount):'',line.side==='credit'?excelMoney(line.amount):'',''],'total')));
   rows.push(excelRow(['الرصيد النهائي','','','','','','','','',excelMoney(sum('debit')),excelMoney(sum('credit')),excelMoney(round2(balance))],'total'));
-  downloadExcel([{name:'كشف الحساب',rows,freeze:3,widths:[105,80,210,170,100,140,60,85,95,95,95,95]}],`كشف-حساب-${name}-${localDateKey()}.xls`);
-  notify('تم تصدير كشف الحساب بصيغة Excel.');
+  sendExcel([{name:'كشف الحساب',rows,freeze:3,widths:[105,80,210,170,100,140,60,85,95,95,95,95]}],`كشف-حساب-${name}-${localDateKey()}.xls`);
+}
+// ملف xlsx يفتح على الموبايل وفي واتساب، ولو المتصفح لا يقدر عليه ينزل بالصيغة القديمة
+async function sendExcel(sheets,filename){
+  try{
+    const flat=sheets.map(sheet=>({...sheet,rows:sheet.rows.map(row=>row.gap?{cells:[]}:Array.isArray(row)?row:{cells:row.cells,style:['title','move'].includes(row.style)?'total':row.style})})),files=COPY_FILE.xlsxFiles(flat);
+    sheets.forEach(({freeze=1},index)=>{const file=files.find(entry=>entry.name===`xl/worksheets/sheet${index+1}.xml`);file.text=file.text.replace('ySplit="1" topLeftCell="A2"',`ySplit="${freeze}" topLeftCell="A${freeze+1}"`)});
+    await sendFile(new File([await zipFiles(files)],filename.replace(/\.xls$/,'.xlsx'),{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'Excel');
+  }catch{downloadExcel(sheets,filename);notify('تم تنزيل ملف Excel. أرفقه في محادثة واتساب لإرساله.')}
+}
+/* على الموبايل تفتح قائمة المشاركة مباشرة، وعلى الكمبيوتر ينزل الملف.
+   تجهيز ملف كبير قد يطول فيرفض المتصفح المشاركة بدون ضغطة جديدة، لذلك نسأل أولًا */
+async function sendFile(file,kind){
+  const files=[file];
+  if(matchMedia('(pointer:coarse)').matches&&navigator.share&&navigator.canShare?.({files})){
+    try{
+      if(navigator.userActivation&&!navigator.userActivation.isActive&&!await ask(`ملف ${kind} جاهز. إرساله الآن؟`))return;
+      return await navigator.share({files,title:file.name.replace(/\.\w+$/,'')});
+    }catch(error){if(error.name==='AbortError')return}
+  }
+  downloadFile(file);notify(`تم تنزيل ملف ${kind}. أرفقه في محادثة واتساب لإرساله.`);
 }
 function exportReportExcel(year=''){
   const problem=!year&&reportProblem();if(problem)return notify(problem);
@@ -2926,11 +2951,14 @@ function pickVoucherContact(id){setVoucherParty(partyType(id));document.getEleme
 const statementChosen={};
 function fillStatementContacts(){
   const type=document.getElementById('statementType').value,select=document.getElementById('statementContact'),list=db.contacts.filter(c=>c.type===type),has=id=>list.some(c=>String(c.id)===id);
-  const chosen=[select.value,statementChosen[type]].find(has);
+  const everyone=allBillsAllowed()&&list.length>1,chosen=select.value==='all'&&everyone?'all':[select.value,statementChosen[type]].find(has);
   document.getElementById('statementContactLabel').textContent=type==='supplier'?'المورد':'العميل';
-  select.innerHTML=list.length?list.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join(''):`<option value="">${type==='supplier'?'لا يوجد موردون':'لا يوجد عملاء'}</option>`;
+  select.innerHTML=list.length?(everyone?`<option value="all">${type==='supplier'?'كل الموردين':'كل العملاء'}</option>`:'')+list.map(c=>`<option value="${c.id}"${everyone&&c===list[0]?' selected':''}>${escapeHtml(c.name)}</option>`).join(''):`<option value="">${type==='supplier'?'لا يوجد موردون':'لا يوجد عملاء'}</option>`;
   if(chosen)select.value=chosen;
 }
+function billsView(){return document.getElementById('statementView').value==='bills'}
+// «كل العملاء» مع عرض الفواتير فقط، ولا يظهر لو صفحة الفواتير مقفولة
+function allBillsAllowed(){return billsView()&&!pageClosed(document.getElementById('statementType').value==='supplier'?'purchases':'invoices')}
 function setStatementType(type){
   const select=document.getElementById('statementContact'),old=db.contacts.find(c=>String(c.id)===select.value);if(old)statementChosen[old.type]=select.value;
   document.getElementById('statementType').value=type;fillStatementContacts();
@@ -3507,15 +3535,86 @@ function paidList(rows){
 }
 function paidView(){return document.getElementById('statementView').value==='paid'}
 function setStatementView(view){document.getElementById('statementView').value=view;renderStatement()}
+/* ===== فواتير المدة: لعميل واحد أو لكل العملاء، ومثلها فواتير الشراء للموردين ===== */
+const periodText=(from,to)=>from||to?`المدة: ${from?`من ${showDateKey(from)}`:'من البداية'} ${to?`إلى ${showDateKey(to)}`:'حتى اليوم'}`:'كل المدة';
+function billsParty(id){
+  const supplier=document.getElementById('statementType').value==='supplier';
+  return {supplier,name:id?contactName(id):supplier?'كل الموردين':'كل العملاء',label:supplier?'المورد':'العميل',yuan:Boolean(id)&&isYuan(id)};
+}
+const billParty=bill=>Number(bill.supplierId??bill.customerId);
+function billsIn(id,from,to){
+  return (billsParty(id).supplier?db.purchases:db.invoices).filter(bill=>{const key=entryDateKey(bill);return (!id||billParty(bill)===id)&&(!from||key&&key>=from)&&(!to||key&&key<=to)}).sort((a,b)=>entryDateKey(b).localeCompare(entryDateKey(a))||b.id-a.id);
+}
+function billAmount(bill,key,yuan){return yuan&&bill.fx?bill.fx[key]:bill[key]}
+function billsSums(id,bills){
+  const {supplier,yuan}=billsParty(id),cash=value=>docMoney(value,yuan&&'CNY'),sum=(list,read)=>round2(list.reduce((total,bill)=>total+Number(read(bill)||0),0)),back=supplier?[]:bills.filter(bill=>bill.type==='return'),sold=bills.filter(bill=>!back.includes(bill)),total=sum(sold,bill=>billAmount(bill,'total',yuan)),returned=Math.abs(sum(back,bill=>bill.total)),paid=sum(sold,bill=>supplier?billAmount(bill,'paid',yuan):invoicePaid(bill));
+  return [[`المدفوع عند ${supplier?'الشراء':'البيع'}`,cash(paid)],[`إجمالي ${supplier?'فواتير الشراء':'فواتير البيع'} (العدد: ${sold.length})`,cash(total)],...(back.length?[[`إجمالي المرتجعات (العدد: ${back.length})`,cash(returned)],['الصافي بعد المرتجعات',cash(round2(total-returned))]]:[])];
+}
+function billName(bill){return bill.supplierId?`فاتورة شراء رقم ${bill.id}`:bill.type==='return'?`مرتجع رقم ${bill.id}`:`فاتورة بيع رقم ${bill.id}`}
+function billsTable(id,bills){
+  const {yuan,label}=billsParty(id),cash=value=>docMoney(value,yuan&&'CNY');
+  return `<table class="bills-table"><thead><tr><th>الفاتورة</th>${id?'':`<th>${label}</th>`}<th>الأصناف</th><th>الإجمالي</th><th>إجراءات</th></tr></thead><tbody>${bills.map(bill=>{
+    const lines=docLines(!bill.fx||yuan?bill:{...bill,fx:undefined}).map(line=>`<div>${escapeHtml(line.name)} <small><bdi>${escapeHtml(line.number)}</bdi></small><br><small>${line.qty} × ${line.price} = ${line.total}</small></div>`),list=lines.join('');
+    return `<tr><td><strong>${billName(bill)}</strong><span class="date">${escapeHtml(docDate(bill))}</span></td>${id?'':`<td>${escapeHtml(contactName(billParty(bill)))}</td>`}<td>${lines.length>5?`<details><summary>عدد الأصناف: ${lines.length}، القطع: ${invoiceQuantity(bill)}</summary>${list}</details>`:list}${bill.discount?`<small>بعد خصم ${money(bill.discount)}</small>`:''}</td><td class="num"><strong>${cash(Math.abs(billAmount(bill,'total',yuan)))}</strong></td><td><button type="button" class="btn btn-primary btn-sm" onclick="${bill.supplierId?'openPurchaseModal':'openInvoiceModal'}(${bill.id})">عرض</button></td></tr>`}).join('')}</tbody></table>${billsSums(id,bills).map(([name,value])=>`<div class="total paid-total"><strong>${name}</strong><strong>${value}</strong></div>`).join('')}`;
+}
+const BILLS_SHOWN=100;
+function renderStatementBills(id,from,to){
+  const bills=billsIn(id,from,to);lastStatement={id,from,to,rows:bills,openingBalance:0};
+  if(!id)document.getElementById('statementPapersBox').hidden=true;
+  // الجدول يعرض الأحدث، والإجماليات للكل
+  const shown=bills.slice(0,BILLS_SHOWN),box=document.getElementById('statementResult');
+  box.innerHTML=bills.length?`<h3 style="margin:0 0 10px">فواتير ${escapeHtml(billsParty(id).name)}، ${periodText(from,to)}</h3>${billsTable(id,shown)}`:`<div class="empty">لا توجد فواتير${from||to?' في هذه المدة':' مسجلة'}</div>${periodHint(id,from,to)}`;
+  if(bills.length>shown.length){box.querySelectorAll('.total').forEach(row=>row.remove());box.insertAdjacentHTML('beforeend',`<p class="hint">يظهر أحدث ${shown.length} من ${bills.length}. ملف PDF وExcel والطباعة فيها الكل.</p>${billsSums(id,bills).map(([name,value])=>`<div class="total paid-total"><strong>${name}</strong><strong>${value}</strong></div>`).join('')}`)}
+}
+// المدة فارغة: أين توجد الحركات
+function periodHint(id,from,to){
+  if(!from&&!to)return '';
+  const own=id?accountRows(id).map(row=>row.dateKey).filter(Boolean):[],last=own.at(-1),{supplier}=billsParty(id),others=id&&!pageClosed(supplier?'purchases':'invoices')?billsIn(0,from,to).length:0;
+  return `<div class="no-print" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;padding:4px 0 12px">${last?`<span class="hint">آخر حركة لـ «${escapeHtml(contactName(id))}» بتاريخ ${showDateKey(last)}</span><button type="button" class="btn btn-dark btn-sm" onclick="showFullStatement()">عرض كل المدة</button>`:''}${others?`<button type="button" class="btn btn-primary btn-sm" onclick="showAllBills()">فواتير ${supplier?'كل الموردين':'كل العملاء'} في هذه المدة (${others})</button>`:''}</div>`;
+}
+function showAllBills(){
+  document.getElementById('statementView').value='bills';fillStatementContacts();const select=document.getElementById('statementContact');
+  if(select.querySelector('[value="all"]'))select.value='all';renderStatement();
+}
+/* ===== إرسال المعروض PDF: الكشف أو الدفعات جدول، والفواتير كشف بها ثم كل فاتورة بشكلها ===== */
+function statementDoc(){
+  const {id,from,to,rows,openingBalance}=lastStatement,bills=billsView(),party=billsParty(id),cash=value=>docMoney(value,party.yuan&&'CNY'),plain=html=>{const box=document.createElement('div');box.innerHTML=html.replace(/<(br|small)/g,' <$1');return box.textContent.replace(/\s+/g,' ').trim()};
+  const doc={number:showDateKey(localDateKey()),partyLabel:party.label,party:party.name,phone:'',address:'',meta:[['من',from?showDateKey(from):'البداية'],['إلى',to?showDateKey(to):'اليوم']]};
+  if(bills)return {...doc,title:party.supplier?'فواتير الشراء':'فواتير',table:{heads:[['رقم',150],['التاريخ',140],[id?'الأصناف':`${party.label} والأصناف`,430],['القطع',90],['الإجمالي',270]],
+    rows:rows.map(bill=>[bill.type==='return'?`مرتجع ${bill.id}`:String(bill.id),docDate(bill),`${id?'':`${contactName(billParty(bill))}: `}${invoiceItemNames(bill)}`,String(invoiceQuantity(bill)),cash(Math.abs(billAmount(bill,'total',party.yuan)))]),sums:billsSums(id,rows)}};
+  const moves=rows.filter(row=>!row.opening);
+  if(paidView()){const list=paidList(moves);return {...doc,title:'كشف الدفعات',table:{heads:[['م',60],['التاريخ',140],['المبلغ',190],['طريقة الدفع',180],['البيان',310],['مجموع المدفوع',200]],rows:list.map(row=>[String(row.no),row.when,cash(row.paid),row.paidWay,plain(row.note),cash(row.total)]).reverse(),sums:paidLines(id,moves,from||to).map(line=>[line.label,cash(line.amount)])}}}
+  let balance=openingBalance;
+  const table=rows.map(row=>{if(!row.opening)balance=round2(balance+row.debit-row.credit);const bill=row.invoiceId?db.invoices.find(entry=>entry.id===row.invoiceId):row.purchaseId&&db.purchases.find(entry=>entry.id===row.purchaseId);return [row.opening?'—':docDate(row),bill?`${plain(row.desc.split('<br>')[0])}: ${invoiceItemNames(bill)}`:plain(row.desc),row.debit?cash(row.debit):'—',row.credit?cash(row.credit):'—',cash(balance)]}).reverse();
+  return {...doc,title:'كشف حساب',table:{heads:[['التاريخ',140],['البيان',400],['مدين',170],['دائن',170],['الرصيد',200]],rows:table,sums:[...paidLines(id,moves,from||to).map(line=>[line.label,cash(line.amount)]),[from||to?'الرصيد في نهاية المدة':'الرصيد النهائي',cash(balance)]]}};
+}
+let pdfWorking=false;
+async function sendStatementPdf(){
+  if(pdfWorking)return;
+  renderStatement();
+  if(!lastStatement?.rows.length||paidView()&&!paidList(lastStatement.rows).length)return notify(billsView()?'لا توجد فواتير في هذه المدة لإرسالها':'لا توجد حركات في الكشف لإرسالها');
+  const bills=billsView()?[...lastStatement.rows]:[],doc=statementDoc();
+  if(bills.length>40&&!await ask(`عدد الفواتير ${bills.length}، وكل فاتورة في صفحة. الملف سيكون كبيرًا ويأخذ وقتًا. إنشاؤه؟`))return;
+  const button=document.getElementById('statementPdf'),name=button.textContent;pdfWorking=true;button.disabled=true;
+  try{
+    // فاتورة واحدة لا تحتاج كشفًا قبلها. الصفحات تُحوّل أولًا بأول حتى لا تمتلئ الذاكرة
+    const pages=bills.length===1?[]:await docJpegs(doc);
+    for(const [index,bill] of bills.entries()){button.textContent=`جارٍ التجهيز ${index+1} من ${bills.length}`;pages.push(...await docJpegs(bill.supplierId?purchaseDoc(bill):invoiceDoc(bill),{},.85))}
+    await sendFile(new File([pdfFromJpegs(pages)],`${doc.title}-${doc.party}-${localDateKey()}.pdf`.replace(/[\\/:*?"<>|\s]+/g,'-'),{type:'application/pdf'}),'PDF');
+  }catch(error){notify(`تعذر إنشاء ملف PDF: ${error.message}`)}
+  finally{pdfWorking=false;button.disabled=false;button.textContent=name}
+}
 function renderStatement(){
   lastStatement=null;
-  const id=Number(document.getElementById('statementContact').value);
-  if(!id){document.getElementById('statementPapersBox').hidden=true;document.getElementById('statementResult').innerHTML='<div class="empty">لا توجد أسماء مسجلة هنا بعد</div>';return}
+  const list=document.getElementById('statementContact');if(Boolean(list.querySelector('[value="all"]'))!==(allBillsAllowed()&&list.length>1))fillStatementContacts();
+  const id=Number(list.value)||0;
+  if(!id&&list.value!=='all'){document.getElementById('statementPapersBox').hidden=true;document.getElementById('statementResult').innerHTML='<div class="empty">لا توجد أسماء مسجلة هنا بعد</div>';return}
   const from=parseManualDate(document.getElementById('statementFrom').value);
   const to=parseManualDate(document.getElementById('statementTo').value);
   if(from===null||to===null){document.getElementById('statementResult').innerHTML='<div class="empty">اكتب التاريخ بصيغة يوم/شهر/سنة، مثل 24/12/2026</div>';return}
   if(from&&to&&from>to){document.getElementById('statementResult').innerHTML='<div class="empty">تاريخ البداية يجب أن يكون قبل تاريخ النهاية</div>';return}
   fillStatementYear(from,to);renderStatementPapers(id,from,to);
+  if(billsView())return renderStatementBills(id,from,to);
   const rows=accountRows(id),cash=moneyOf(id);
   const openingRows=from?rows.filter(row=>row.dateKey&&row.dateKey<from):[];
   const statementRows=rows.filter(row=>(!from||(row.dateKey&&row.dateKey>=from))&&(!to||(row.dateKey&&row.dateKey<=to)));
@@ -3525,10 +3624,11 @@ function renderStatement(){
   lastStatement={id,from,to,rows:rowsToDisplay,openingBalance};
   if(paidView()){
     const list=paidList(statementRows);
-    document.getElementById('statementResult').innerHTML=(list.length?`<table class="paid-table"><thead><tr><th>م</th><th>التاريخ</th><th>المبلغ</th><th>طريقة الدفع</th><th>البيان</th><th>مجموع المدفوع</th><th>إجراءات</th></tr></thead><tbody>${list.map(r=>`<tr><td>${r.no}</td><td>${escapeHtml(r.when)}</td><td class="num"><strong>${cash(r.paid)}</strong></td><td>${r.paidWay}</td><td>${r.note}</td><td class="num">${cash(r.total)}</td><td>${r.invoiceId?`<button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${r.invoiceId})">عرض</button>`:r.purchaseId?`<button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${r.purchaseId})">عرض</button>`:`<button class="btn btn-dark btn-sm" onclick="openReceipt('${r.receipt.kind}',${r.receipt.id})">إيصال</button>`}</td></tr>`).reverse().join('')}</tbody></table>`:`<div class="empty">لا توجد دفعات ${from||to?'في الفترة المحددة':'مسجلة لهذا الطرف'}</div>`)+(list.length?paidLines(id,statementRows,from||to).map(line=>`<div class="total paid-total"><strong>${line.label}</strong><strong>${cash(line.amount)}</strong></div>`).join(''):'');
+    document.getElementById('statementResult').innerHTML=(list.length?`<table class="paid-table"><thead><tr><th>م</th><th>التاريخ</th><th>المبلغ</th><th>طريقة الدفع</th><th>البيان</th><th>مجموع المدفوع</th><th>إجراءات</th></tr></thead><tbody>${list.map(r=>`<tr><td>${r.no}</td><td>${escapeHtml(r.when)}</td><td class="num"><strong>${cash(r.paid)}</strong></td><td>${r.paidWay}</td><td>${r.note}</td><td class="num">${cash(r.total)}</td><td>${r.invoiceId?`<button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${r.invoiceId})">عرض</button>`:r.purchaseId?`<button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${r.purchaseId})">عرض</button>`:`<button class="btn btn-dark btn-sm" onclick="openReceipt('${r.receipt.kind}',${r.receipt.id})">إيصال</button>`}</td></tr>`).reverse().join('')}</tbody></table>`:`<div class="empty">لا توجد دفعات ${from||to?'في الفترة المحددة':'مسجلة لهذا الطرف'}</div>${periodHint(id,from,to)}`)+(list.length?paidLines(id,statementRows,from||to).map(line=>`<div class="total paid-total"><strong>${line.label}</strong><strong>${cash(line.amount)}</strong></div>`).join(''):'');
     return;
   }
   document.getElementById('statementResult').innerHTML=rowsToDisplay.length?`<table><thead><tr><th>التاريخ</th><th>البيان / تفاصيل الفاتورة</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>إجراءات</th></tr></thead><tbody>${rowsToDisplay.map(r=>{if(!r.opening)balance+=r.debit-r.credit;return `<tr><td>${r.opening?'—':escapeHtml(docDate(r))}</td><td>${r.desc}</td><td>${cash(r.debit)}</td><td>${cash(r.credit)}</td><td>${cash(balance)}</td><td>${r.invoiceId?`<div class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${r.invoiceId})">عرض</button><button class="btn btn-dark btn-sm" onclick="printInvoiceById(${r.invoiceId})">طباعة الفاتورة</button></div>`:r.purchaseId?`<button class="btn btn-primary btn-sm" onclick="openPurchaseModal(${r.purchaseId})">عرض</button>`:r.receipt?`<button class="btn btn-dark btn-sm" onclick="openReceipt('${r.receipt.kind}',${r.receipt.id})">إيصال</button>`:'-'}</td></tr>`}).reverse().join('')}</tbody></table>${paidLines(id,statementRows,from||to).map(line=>`<div class="total paid-total"><strong>${line.label}</strong><strong>${cash(line.amount)}</strong></div>`).join('')}<button type="button" class="btn btn-dark no-print" style="margin:4px 0 8px" onclick="setStatementView('paid')">عرض كل دفعة بتاريخها</button><div class="total balance-total"><strong>${from||to?`الرصيد الختامي للفترة${from?` من ${docDate({dateKey:from})}`:''}${to?` إلى ${docDate({dateKey:to})}`:''}`:'الرصيد النهائي'}</strong><strong>${statementTotal(id,balance)}</strong></div>`:`<div class="empty">${openingBalance?`لا توجد حركات ضمن الفترة. الرصيد قبلها: ${cash(openingBalance)}`:'لا توجد حركات لهذا الطرف في الفترة المحددة'}</div>`;
+  if(!statementRows.length)document.getElementById('statementResult').insertAdjacentHTML('afterbegin',from||to?`<div class="empty" style="padding-bottom:8px">لا توجد حركات في هذه المدة</div>${periodHint(id,from,to)}`:'');
 }
 function showFullStatement(){document.getElementById('statementFrom').value='';document.getElementById('statementTo').value='';renderStatement()}
 function clearStatementDates(){showFullStatement()}
@@ -5412,13 +5512,14 @@ async function copyInvoiceImage(){
     catch(error){notify(`تعذر إنشاء صورة الفاتورة: ${error.message}`)}
   }
 }
-async function createDocPdf(doc,show={}){
+async function createDocPdf(doc,show={}){return pdfFromJpegs(await docJpegs(doc,show))}
+async function docJpegs(doc,show={},quality=.92){
   const canvases=await drawDocPages(doc,show),jpegs=[];
   for(const canvas of canvases){
-    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('فشل تحويل الفاتورة إلى PDF')),'image/jpeg',.92));
+    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('فشل تحويل الفاتورة إلى PDF')),'image/jpeg',quality));canvas.width=canvas.width;
     jpegs.push({bytes:new Uint8Array(await blob.arrayBuffer()),width:canvas.width,height:canvas.height});
   }
-  return pdfFromJpegs(jpegs);
+  return jpegs;
 }
 async function drawDocPages(doc,show){
   const logo=new Image();logo.src=LOGO_URI;await logo.decode();
@@ -5441,7 +5542,7 @@ async function drawDocPages(doc,show){
     return lines;
   };
   // موضع كل عمود وعرضه ومحاذاته
-  const models=!doc.receipt&&hasModels(doc);
+  const models=!doc.receipt&&!doc.table&&hasModels(doc);
   const columns=models?[['م',1132,44,'center'],['الصنف',1088,285],['رقم القطعة',578,150],['الكمية',392,64,'center'],['السعر',346,116],['الإجمالي',214,120],['موديل السيارة',790,200]]:[['م',1132,44,'center'],['الصنف',1088,400],['رقم القطعة',664,190],['الكمية',426,76,'center'],['السعر',360,125],['الإجمالي',214,120]];
   // بدون عمود الرقم يأخذ الاسم أو الموديل مكانه
   if(!opt('invNumber')){columns[2][0]='';if(models)columns[6][2]=350;else columns[1][2]=610}
@@ -5532,6 +5633,19 @@ async function drawDocPages(doc,show){
     });
     y+=190;
     if(opt('invSigns'))[[720,1130],[110,520]].forEach(([from,to],index)=>{bar(from,y,to-from,1.5,'#8391a6');text(doc.signs[index],(from+to)/2,y+24,{size:20,color:GREY,align:'center'})});
+  }else if(doc.table){
+    const {heads,rows,sums}=doc.table,scale=(RIGHT-LEFT)/heads.reduce((sum,[,width])=>sum+width,0);let edge=RIGHT;
+    const cells=heads.map(([label,width])=>{const x=edge-12;edge-=width*scale;return {label,x,width:width*scale-20}}),head=()=>{bar(LEFT,y,RIGHT-LEFT,48,NAVY,[8,8,0,0]);cells.forEach(cell=>text(cell.label,cell.x,y+25,{size:21,weight:'600',color:'#fff',max:cell.width}));y+=48};
+    head();
+    rows.forEach((row,index)=>{
+      const parts=row.map((value,place)=>wrap(value,cells[place].width,20,'400',3)),rowHeight=20+Math.max(...parts.map(lines=>lines.length))*27;
+      if(y+rowHeight>LIMIT){newPage();head()}
+      if(index%2)bar(LEFT,y,RIGHT-LEFT,rowHeight,'#f6f8fb');
+      parts.forEach((lines,place)=>lines.forEach((part,i)=>text(`\u2068${part}\u2069`,cells[place].x,y+rowHeight/2-(lines.length-1)*13.5+i*27+1,{size:20,max:cells[place].width})));
+      y+=rowHeight;bar(LEFT,y-1,RIGHT-LEFT,1,'#e3e8f0');
+    });
+    if(y+20+sums.length*54>LIMIT)newPage();y+=20;
+    sums.forEach(([label,value],index)=>{const end=index===sums.length-1;bar(LEFT,y,RIGHT-LEFT,46,end?NAVY:'#eef2f8',8);text(label,RIGHT-18,y+24,{size:22,weight:'700',color:end?'#fff':INK,max:700});text(`\u2068${value}\u2069`,LEFT+18,y+24,{size:22,weight:'700',align:'left',color:end?'#fff':INK,max:340});y+=54});
   }else{
   tableHead();
   doc.lines.forEach((entry,index)=>{
@@ -5552,7 +5666,7 @@ async function drawDocPages(doc,show){
   // الإجماليات والتوقيعات في كتلة واحدة لا تنقسم بين صفحتين
   const above=[...(show.before?[['الرصيد السابق',doc.before]]:[]),...(doc.pre||[])];
   const below=[...doc.sums,...(show.after?[['الرصيد بعد الفاتورة',doc.after]]:[])];
-  const boxHeight=(above.length+below.length)*46+66,wordsLines=opt('invWords')?wrap(amountWords(doc.total),560,24,'700',3):[],terms=doc.terms?doc.terms.split('\n').flatMap(part=>wrap(part,1070,20,'400',12)):[],notes=doc.note?`ملاحظات: ${doc.note}`.split('\n').flatMap(part=>wrap(part,1030,22,'600',12)):[],notesHeight=notes.length?notes.length*32+38:0,termsHeight=(terms.length?terms.length*30+16:0)+notesHeight;
+  const boxHeight=(above.length+below.length)*46+66,wordsLines=opt('invWords')?wrap(amountWords(doc.total,doc.code),560,24,'700',3):[],terms=doc.terms?doc.terms.split('\n').flatMap(part=>wrap(part,1070,20,'400',12)):[],notes=doc.note?`ملاحظات: ${doc.note}`.split('\n').flatMap(part=>wrap(part,1030,22,'600',12)):[],notesHeight=notes.length?notes.length*32+38:0,termsHeight=(terms.length?terms.length*30+16:0)+notesHeight;
   if(y+24+Math.max(boxHeight,wordsLines.length*34+100)+150+termsHeight>LIMIT)newPage();
   y+=24;
   const counts=docCounts(doc),top=y;
@@ -5566,7 +5680,7 @@ async function drawDocPages(doc,show){
   };
   c.save();path(LEFT,top,480,boxHeight,14);c.clip();
   above.forEach(sum);
-  bar(LEFT,y,480,66,NAVY);text(doc.totalLabel,538,y+34,{size:28,weight:'700',color:'#fff'});text(docMoney(doc.total),LEFT+22,y+34,{size:28,weight:'700',color:'#fff',align:'left',max:290});y+=66;
+  bar(LEFT,y,480,66,NAVY);text(doc.totalLabel,538,y+34,{size:28,weight:'700',color:'#fff'});text(docMoney(doc.total,doc.code),LEFT+22,y+34,{size:28,weight:'700',color:'#fff',align:'left',max:290});y+=66;
   below.forEach(sum);
   c.restore();frame(LEFT,top,480,boxHeight,14);
   y=Math.max(y,top+wordsLines.length*34+90);
@@ -5942,8 +6056,9 @@ function printSheet(title,subtitle,html){
 }
 function printStatement(){
   renderStatement();
-  if(!lastStatement?.rows.length)return notify('لا توجد حركات في كشف الحساب لطباعتها');
+  if(!lastStatement?.rows.length)return notify(billsView()?'لا توجد فواتير في هذه المدة لطباعتها':'لا توجد حركات في كشف الحساب لطباعتها');
   const {id,from,to}=lastStatement;
+  if(billsView())return printSheet(`فواتير: ${billsParty(id).name}`,periodText(from,to),billsTable(id,lastStatement.rows).replaceAll('<details>','<details open>'));
   printSheet(`${paidView()?'كشف الدفعات':'كشف حساب'}: ${contactName(id)}${isYuan(id)?' (باليوان الصيني)':''}`,from||to?`الفترة ${from?`من ${docDate({dateKey:from})} `:''}${to?`إلى ${docDate({dateKey:to})}`:''}`:'كامل الحساب',document.getElementById('statementResult').innerHTML);
 }
 
