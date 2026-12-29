@@ -383,13 +383,14 @@
 
   <section id="statement" class="page">
     <div class="box"><h2>كشف حساب عميل أو مورد</h2><div class="grid">
-      <div class="field"><label>العميل أو المورد</label><select id="statementContact" onchange="renderStatement()"></select></div>
+      <div class="field"><label for="statementType">كشف حساب</label><select id="statementType" onchange="setStatementType(this.value);renderStatement()"><option value="customer">العملاء</option><option value="supplier">الموردون</option></select></div>
+      <div class="field"><label for="statementContact" id="statementContactLabel">العميل</label><select id="statementContact" onchange="renderStatement()"></select></div>
       <div class="field"><label for="statementView">المعروض</label><select id="statementView" onchange="renderStatement()"><option value="all">كل الحركات</option><option value="paid">الدفعات فقط</option></select></div>
       <div class="field"><label for="statementYear">السنة</label><select id="statementYear" onchange="setStatementYear(this.value)"><option value="">كل السنوات</option></select></div>
       <div class="field"><label for="statementFrom">من تاريخ</label><input id="statementFrom" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 01/01/2026"></div>
       <div class="field"><label for="statementTo">إلى تاريخ</label><input id="statementTo" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 31/01/2026"></div>
       <button class="btn btn-primary" onclick="showStatement()">عرض الكشف</button>
-      <button class="btn btn-success" onclick="showFullStatement();revealStatement()">كشف من أول فاتورة للعميل</button>
+      <button class="btn btn-success" onclick="showFullStatement();revealStatement()">كشف من أول فاتورة</button>
       <button class="btn btn-warning" onclick="exportStatementExcel()">تصدير كشف الحساب Excel</button>
       <button class="btn btn-dark" onclick="printStatement()">طباعة الكشف</button>
       <button class="btn btn-dark" onclick="clearStatementDates()">مسح التاريخ</button>
@@ -2905,9 +2906,24 @@ function renderContactChoices(){
   if(invoiceDraft.length)document.getElementById('invoiceCustomer').value=String(invoiceDraftCustomerId);
   const contactOpts=db.contacts.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
   document.getElementById('voucherContact').innerHTML=contactOpts;
-  const statementSelect=document.getElementById('statementContact'),previousContact=statementSelect.value;
-  statementSelect.innerHTML=contactOpts;
-  if(db.contacts.some(c=>String(c.id)===previousContact))statementSelect.value=previousContact;
+  fillStatementContacts();
+}
+// كشف الحساب: العملاء وحدهم أو الموردون وحدهم، ولكل نوع آخر اسم تم اختياره
+const statementChosen={};
+function fillStatementContacts(){
+  const type=document.getElementById('statementType').value,select=document.getElementById('statementContact'),list=db.contacts.filter(c=>c.type===type),has=id=>list.some(c=>String(c.id)===id);
+  const chosen=[select.value,statementChosen[type]].find(has);
+  document.getElementById('statementContactLabel').textContent=type==='supplier'?'المورد':'العميل';
+  select.innerHTML=list.length?list.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join(''):`<option value="">${type==='supplier'?'لا يوجد موردون':'لا يوجد عملاء'}</option>`;
+  if(chosen)select.value=chosen;
+}
+function setStatementType(type){
+  const select=document.getElementById('statementContact'),old=db.contacts.find(c=>String(c.id)===select.value);if(old)statementChosen[old.type]=select.value;
+  document.getElementById('statementType').value=type;fillStatementContacts();
+}
+function pickStatement(id){
+  const contact=db.contacts.find(c=>c.id===Number(id));if(!contact)return;
+  setStatementType(contact.type==='supplier'?'supplier':'customer');document.getElementById('statementContact').value=String(id);
 }
 function renderSelects(){renderContactChoices();renderReturnSourceInvoices();renderInvoiceItemOptions();updateSelectedCustomer()}
 function renderInvoiceItemOptions(){
@@ -3477,7 +3493,8 @@ function paidView(){return document.getElementById('statementView').value==='pai
 function setStatementView(view){document.getElementById('statementView').value=view;renderStatement()}
 function renderStatement(){
   lastStatement=null;
-  const id=Number(document.getElementById('statementContact').value||db.contacts[0]?.id);if(!id)return;
+  const id=Number(document.getElementById('statementContact').value);
+  if(!id){document.getElementById('statementPapersBox').hidden=true;document.getElementById('statementResult').innerHTML='<div class="empty">لا توجد أسماء مسجلة هنا بعد</div>';return}
   const from=parseManualDate(document.getElementById('statementFrom').value);
   const to=parseManualDate(document.getElementById('statementTo').value);
   if(from===null||to===null){document.getElementById('statementResult').innerHTML='<div class="empty">اكتب التاريخ بصيغة يوم/شهر/سنة، مثل 24/12/2026</div>';return}
@@ -3729,7 +3746,7 @@ function paySupplier(id){
   document.getElementById('voucherNote').value='سداد للمورد';
   document.getElementById('voucherAmount').focus();
 }
-function showSupplierStatement(id){goPage('statement');document.getElementById('statementContact').value=String(id);document.getElementById('statementView').value='all';showFullStatement()}
+function showSupplierStatement(id){goPage('statement');pickStatement(id);document.getElementById('statementView').value='all';showFullStatement()}
 function buyItem(id){
   goPage('purchases');
   document.getElementById('purchaseItemSearch').value='';
