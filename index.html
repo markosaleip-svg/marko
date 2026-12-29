@@ -3036,6 +3036,9 @@ function pickStatement(id){
   setStatementType(contact.type==='supplier'?'supplier':'customer');document.getElementById('statementContact').value=String(id);
 }
 function renderSelects(){renderContactChoices();renderReturnSourceInvoices();renderInvoiceItemOptions();updateSelectedCustomer()}
+// فاتورة البيع تعرض ما له رصيد في المخزن فقط
+function sellable(item){return Number(item.qty)>0}
+function notSellable(item){return document.getElementById('invoiceType').value==='sale'&&!sellable(item)?`رصيد «${item.name}» في المخزن صفر`:`«${item.name}» غير متاح لهذه الفاتورة`}
 function renderInvoiceItemOptions(){
   const select=document.getElementById('invoiceItem');
   if(!select)return;
@@ -3052,10 +3055,11 @@ function renderInvoiceItemOptions(){
     sales.forEach(i=>invoiceLines(i).forEach(line=>{const id=Number(line.itemId);if(!left.has(id)&&returnableQuantity(i.id,id)>0)left.add(id)}));
     matches=db.items.filter(item=>left.has(item.id));
   }else matches=db.items;
-  matches=matches.filter(item=>`${item.name} ${item.model||''} ${productNumber(item)} ${allCodes(item)}`.toLocaleLowerCase().includes(query)||normalizeSearch(`${item.name} ${productNumber(item)}`).includes(normalizeSearch(query)));
+  const found=matches.filter(item=>`${item.name} ${item.model||''} ${productNumber(item)} ${allCodes(item)}`.toLocaleLowerCase().includes(query)||normalizeSearch(`${item.name} ${productNumber(item)}`).includes(normalizeSearch(query)));
+  matches=isReturn?found:found.filter(sellable);
   fillList(select,'<option value="">اختر الصنف</option>'+matches.map(item=>`<option value="${item.id}">${escapeHtml(item.name)}${item.model?` — ${escapeHtml(item.model)}`:''} — ${escapeHtml(productNumber(item))}</option>`).join(''));
   if(matches.some(item=>String(item.id)===previousValue))select.value=previousValue;
-  if(!matches.length)fillList(select,`<option value="">${isReturn?'لا توجد أصناف متبقية للإرجاع':'لا توجد أصناف مطابقة'}</option>`);
+  if(!matches.length)fillList(select,`<option value="">${isReturn?'لا توجد أصناف متبقية للإرجاع':found.length?'لا يوجد رصيد من هذا الصنف':'لا توجد أصناف مطابقة'}</option>`);
   if(select.value!==previousValue)onInvoiceItemChange();
   updateInvoiceAvailableQty();
 }
@@ -3069,9 +3073,9 @@ function renderReturnSuggestions(){
   const customerId=Number(document.getElementById('invoiceCustomer').value);
   const sales=db.invoices.filter(i=>i.type==='sale'&&(invoiceDraft.length?i.id===invoiceDraftReturnSourceId:!customerId||Number(i.customerId)===customerId));
   const soldLines=sales.flatMap(invoiceLines);
-  const matches=db.items.filter(item=>(!isReturn||soldLines.some(l=>lineIsItem(l,item.id)))&&normalizeSearch(`${item.name} ${item.model||''} ${productNumber(item)} ${allCodes(item)}`).includes(query));
+  const found=db.items.filter(item=>(!isReturn||soldLines.some(l=>lineIsItem(l,item.id)))&&normalizeSearch(`${item.name} ${item.model||''} ${productNumber(item)} ${allCodes(item)}`).includes(query)),matches=isReturn?found:found.filter(sellable);
   box.style.display='block';
-  box.innerHTML=matches.length?matches.slice(0,50).map(item=>`<button type="button" style="display:block;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--border);padding:9px 10px" onclick="pickReturnItem(${item.id})">${escapeHtml(item.name)}${item.model?' — '+escapeHtml(item.model):''}${partNumberHtml(bothNumbers(item))}</button>`).join('')+(matches.length>50?`<div class="hint" style="padding:9px 10px">يظهر أول 50 من ${matches.length}. أكمل الكتابة للوصول للباقي.</div>`:''):'<div class="empty">لا توجد قطعة بهذا الاسم أو الرقم</div>';
+  box.innerHTML=matches.length?matches.slice(0,50).map(item=>`<button type="button" style="display:block;width:100%;text-align:right;background:none;border:0;border-bottom:1px solid var(--border);padding:9px 10px" onclick="pickReturnItem(${item.id})">${escapeHtml(item.name)}${item.model?' — '+escapeHtml(item.model):''}${partNumberHtml(bothNumbers(item))}</button>`).join('')+(matches.length>50?`<div class="hint" style="padding:9px 10px">يظهر أول 50 من ${matches.length}. أكمل الكتابة للوصول للباقي.</div>`:''):`<div class="empty">${found.length?'القطعة مسجلة، لكن رصيدها في المخزن صفر':'لا توجد قطعة بهذا الاسم أو الرقم'}</div>`;
 }
 function pickReturnItem(itemId){
   const item=db.items.find(i=>i.id===itemId),select=document.getElementById('invoiceItem');
@@ -4899,7 +4903,7 @@ const ADMIN_LISTS={
   returns:['المرتجعات',billRows('return'),id=>deleteInvoice(id)],
   quotes:['الفواتير المبدئية',()=>[...db.quotes].reverse().map(q=>({id:q.id,title:`${quoteNumber(q)} — ${contactName(q.customerId)}`,sub:`${docDate(q)}، ${quoteInvoice(q)?'تم ترحيلها':'لم تُرحّل'}`,value:money(q.total)})),id=>deleteQuote(id)],
   orders:['الطلبيات',()=>[...db.orders].reverse().map(o=>({id:o.id,title:`${orderNumber(o)} — ${orderWho(o)}`,sub:`${docDate(o)}، ${o.items.map(line=>line.itemName).join('، ')}`,value:'',blocked:orderArrived(o.id)})),id=>deleteOrder(id)],
-  imports:['فواتير الاستيراد',()=>[...db.imports].reverse().map(b=>({id:b.id,title:`رقم ${impNumber(b)} — ${contactName(b.supplierId)}`,sub:`{docDate(b)}، ${b.items.map(line=>line.itemName).join('، ')}`,value:docMoney(impSums(b).yuan,'CNY'),blocked:impState(b)!=='open'})),id=>{if(!adminBlocked())return dropImp(id)}],
+  imports:['فواتير الاستيراد',()=>[...db.imports].reverse().map(b=>({id:b.id,title:`رقم ${impNumber(b)} — ${contactName(b.supplierId)}`,sub:`${docDate(b)}، ${b.items.map(line=>line.itemName).join('، ')}`,value:docMoney(impSums(b).yuan,'CNY'),blocked:impState(b)!=='open'})),id=>{if(!adminBlocked())return dropImp(id)}],
   purchases:['فواتير الشراء',()=>[...db.purchases].reverse().map(p=>({id:p.id,title:`رقم ${p.id} — ${contactName(p.supplierId)}`,sub:`${docDate(p)}، ${invoiceItemNames(p)}`,value:money(p.total)})),id=>deletePurchase(id)],
   collections:['دفعات العملاء (التحصيلات)',()=>[...db.collections].reverse().map(c=>({id:c.id,title:`رقم ${c.id} — ${contactName(c.customerId)}`,sub:`${c.undated?'بدون تاريخ':docDate(c)}${c.note?`، ${c.note}`:''}`,value:money(c.amount)})),id=>deleteCollection(id)],
   vouchers:['سندات القبض والصرف',()=>[...db.vouchers].reverse().map(v=>({id:v.id,title:`${v.opening?'رصيد سابق':v.type==='receipt'?'قبض':'صرف'} رقم ${v.id} — ${contactName(v.contactId)}`,sub:`${docDate(v)}${v.note?`، ${v.note}`:''}`,value:money(v.amount)})),id=>deleteVoucher(id)],
@@ -5247,7 +5251,7 @@ function trashText({kind,record:r}){
     cashMoves:()=>[r.type==='in'?'إضافة للخزنة':'سحب من الخزنة',`${docDate(r)}${r.note?`، ${r.note}`:''}`,r.amount],
     quotes:()=>[`فاتورة مبدئية ${quoteNumber(r)} — ${party()}`,`${docDate(r)}، ${bill()}`,r.total],
     orders:()=>[`طلبية ${orderNumber(r)} — ${party()||'طلبية لي'}`,`${docDate(r)}، ${bill()}`],
-    imports:()=>[`فاتورة استيراد ${impNumber(r)} — ${party()}`,`{docDate(r)}، ${bill()}`],
+    imports:()=>[`فاتورة استيراد ${impNumber(r)} — ${party()}`,`${docDate(r)}، ${bill()}`],
     papers:()=>[`فاتورة ورق — ${party()}`,`${docDate(r)}${r.number?`، رقم ${r.number}`:''}`,r.total]
   })[kind]();
   return {title,sub,value:amount?money(amount):''};
@@ -6415,7 +6419,7 @@ function findEverything(text){
   if(!/^(pur|pro)/.test(query))records(db.invoices,i=>contactName(i.customerId)).forEach(i=>hits.push({group:'الفواتير والمرتجعات',title:`${i.type==='sale'?'فاتورة بيع':'مرتجع'} رقم ${i.id} — ${contactName(i.customerId)}`,sub:`${docDate(i)}، ${money(Math.abs(i.total))}`,run:()=>openInvoiceModal(i.id)}));
   if(!/^(inv|pur)/.test(query))records(db.quotes,q=>contactName(q.customerId)).forEach(q=>hits.push({group:'الفواتير المبدئية',title:`فاتورة مبدئية ${quoteNumber(q)} — ${contactName(q.customerId)}`,sub:`${docDate(q)}، ${money(q.total)}، ${quoteInvoice(q)?'تم ترحيلها':'لم تُرحّل'}`,run:()=>openQuote(q.id)}));
   if(!/^(inv|pro)/.test(query))records(db.purchases,p=>contactName(p.supplierId)).forEach(p=>hits.push({group:'فواتير الشراء',title:`فاتورة شراء رقم ${p.id} — ${contactName(p.supplierId)}`,sub:`${docDate(p)}، ${money(p.total)}`,run:()=>openPurchaseModal(p.id)}));
-  [...db.imports].reverse().filter(b=>has(impText(b))).slice(0,5).forEach(b=>hits.push({group:'فواتير الاستيراد',title:`فاتورة استيراد ${impNumber(b)} — ${contactName(b.supplierId)}`,sub:`{docDate(b)}، ${docMoney(impSums(b).yuan,'CNY')}`,run:()=>viewImp(b.id)}));
+  [...db.imports].reverse().filter(b=>has(impText(b))).slice(0,5).forEach(b=>hits.push({group:'فواتير الاستيراد',title:`فاتورة استيراد ${impNumber(b)} — ${contactName(b.supplierId)}`,sub:`${docDate(b)}، ${docMoney(impSums(b).yuan,'CNY')}`,run:()=>viewImp(b.id)}));
   [...db.papers].reverse().filter(p=>has(paperText(p))).slice(0,5).forEach(p=>hits.push({group:'فواتير الورق',title:paperName(p),sub:`${docDate(p)}${p.total?`، ${money(p.total)}`:''}`,run:()=>viewPaper(p.id)}));
   return hits;
 }
@@ -6456,7 +6460,7 @@ enterRuns('invoiceItemSearch',()=>{
   const ids=[...document.getElementById('invoiceItem').options].map(option=>Number(option.value)).filter(Boolean);
   const exact=db.items.find(item=>ids.includes(item.id)&&[productNumber(item),item.number2||'',item.code||'',...(item.altCodes||[])].some(value=>normalizeSearch(value)===query));
   const id=exact?.id||(ids.length===1?ids[0]:0);
-  if(!id)return notify(ids.length?'أكثر من صنف مطابق، اختر من القائمة':'لا توجد قطعة بهذا الاسم أو الرقم');
+  if(!id){const known=findByCode(document.getElementById('invoiceItemSearch').value.trim());return notify(ids.length?'أكثر من صنف مطابق، اختر من القائمة':known?notSellable(known):document.querySelector('#returnSuggestions .empty')?.textContent||'لا توجد قطعة بهذا الاسم أو الرقم')}
   pickReturnItem(id);
   const qty=document.getElementById('invoiceQty');qty.focus();qty.select();
 });
@@ -6639,7 +6643,7 @@ function scanToInvoice(item,pending){
   if(!field('invoiceCustomer').value){field('invoiceCustomer').focus();return notify('اختر العميل أولًا، ثم اقرأ الباركود')}
   if(pending)return notify('أضف الصنف المكتوب للفاتورة أولًا، ثم اقرأ الباركود');
   field('invoiceItemSearch').value='';renderInvoiceItemOptions();
-  if(![...field('invoiceItem').options].some(option=>Number(option.value)===item.id))return notify(`«${item.name}» غير متاح لهذه الفاتورة`);
+  if(![...field('invoiceItem').options].some(option=>Number(option.value)===item.id))return notify(notSellable(item));
   pickReturnItem(item.id);field('invoiceQty').value='1';
   // القطعة المكررة تحتفظ بالسعر المكتوب لها في الفاتورة
   const line=invoiceDraft.find(entry=>entry.itemId===item.id);if(line)field('invoicePrice').value=line.price;
@@ -7009,7 +7013,7 @@ function cameraToInventory(code){const item=findByCode(code);searchInventory(ite
 function itemToInvoice(item){
   const field=id=>document.getElementById(id);
   field('invoiceItemSearch').value='';renderInvoiceItemOptions();
-  if(![...field('invoiceItem').options].some(option=>Number(option.value)===item.id))return notify(`«${item.name}» غير متاح لهذه الفاتورة`);
+  if(![...field('invoiceItem').options].some(option=>Number(option.value)===item.id))return notify(notSellable(item));
   pickReturnItem(item.id);field('invoiceQty').focus();field('invoiceQty').select();
 }
 function searchInvoiceItem(text){document.getElementById('invoiceItemSearch').value=text;renderInvoiceItemOptions();notify(`راجع نتائج البحث عن ${text}`)}
