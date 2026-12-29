@@ -386,15 +386,15 @@
       <div class="field"><label>العميل أو المورد</label><select id="statementContact" onchange="renderStatement()"></select></div>
       <div class="field"><label for="statementView">المعروض</label><select id="statementView" onchange="renderStatement()"><option value="all">كل الحركات</option><option value="paid">الدفعات فقط</option></select></div>
       <div class="field"><label for="statementYear">السنة</label><select id="statementYear" onchange="setStatementYear(this.value)"><option value="">كل السنوات</option></select></div>
-      <div class="field"><label>من تاريخ</label><input id="statementFrom" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 01/01/2026"></div>
-      <div class="field"><label>إلى تاريخ</label><input id="statementTo" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 31/01/2026"></div>
-      <button class="btn btn-primary" onclick="renderStatement()">عرض الكشف</button>
-      <button class="btn btn-success" onclick="showFullStatement()">كشف من أول فاتورة للعميل</button>
+      <div class="field"><label for="statementFrom">من تاريخ</label><input id="statementFrom" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 01/01/2026"></div>
+      <div class="field"><label for="statementTo">إلى تاريخ</label><input id="statementTo" type="text" inputmode="numeric" placeholder="يوم/شهر/سنة مثال 31/01/2026"></div>
+      <button class="btn btn-primary" onclick="showStatement()">عرض الكشف</button>
+      <button class="btn btn-success" onclick="showFullStatement();revealStatement()">كشف من أول فاتورة للعميل</button>
       <button class="btn btn-warning" onclick="exportStatementExcel()">تصدير كشف الحساب Excel</button>
       <button class="btn btn-dark" onclick="printStatement()">طباعة الكشف</button>
       <button class="btn btn-dark" onclick="clearStatementDates()">مسح التاريخ</button>
     </div></div>
-    <div class="box"><div id="statementResult" class="table-wrap"></div></div>
+    <div class="box" style="scroll-margin-top:90px"><div id="statementResult" class="table-wrap"></div></div>
     <div class="box" id="statementPapersBox" hidden><div class="box-head"><h2>فواتير الورق لهذا العميل</h2><button type="button" class="btn btn-dark" onclick="pickPaper(true,Number(document.getElementById('statementContact').value))">تصوير فاتورة ورق</button></div><div id="statementPapers"></div></div>
   </section>
 
@@ -6899,9 +6899,37 @@ function easyDate(input){
 document.querySelectorAll('input[type="date"]').forEach(easyDate);
 ['statementFrom','statementTo'].forEach(id=>{
   const field=document.getElementById(id);field.dir='ltr';field.style.textAlign='right';field.placeholder='يوم/شهر/سنة';
-  field.addEventListener('input',()=>formatDateField(field));
-  field.addEventListener('blur',()=>{const digits=dateDigits(field.value),key=digits&&finishDate(digits);if(key)field.value=showDateKey(key);else if(digits)notify('التاريخ غير صحيح. اكتبه بالأرقام: يوم ثم شهر ثم سنة، مثل 26122026')});
+  // بعد اكتمال التاريخ يظهر الكشف وحده
+  field.addEventListener('input',()=>{const digits=formatDateField(field);if(digits.length===8&&finishDate(digits)&&['statementFrom','statementTo'].every(other=>parseManualDate(document.getElementById(other).value)!==null))renderStatement()});
+  field.addEventListener('blur',()=>{if(!completeStatementDate(field))notify(BAD_DATE)});
+  field.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();showStatement()}});
 });
+const BAD_DATE='التاريخ غير صحيح. اكتبه بالأرقام: يوم ثم شهر ثم سنة، مثل 26122026';
+/* يكمل ما كُتب في خانة الكشف: 2026 السنة كلها، و012026 الشهر كله، و20260131 السنة أولًا.
+   112026 و122026 تحتمل يومًا أو شهرًا، فلا تُخمّن. يرجع false لو التاريخ غير صحيح */
+function completeStatementDate(field){
+  const digits=dateDigits(field.value);if(!digits){field.value='';return true}
+  const last=field.id==='statementTo',year=digits.slice(-4),month=digits.slice(0,-4),real=/^20\d\d$/.test(year);
+  let key=finishDate(digits);
+  if(!key&&/^20\d{6}$/.test(digits))key=parseManualDate(`${digits.slice(0,4)}-${digits.slice(4,6)}-${digits.slice(6)}`);
+  if(!key&&real&&digits.length===4)key=`${year}-${last?'12-31':'01-01'}`;
+  if(!key&&real&&/^(0[1-9]|10)$/.test(month))key=`${year}-${month}-${last?String(new Date(Number(year),Number(month),0).getDate()).padStart(2,'0'):'01'}`;
+  if(!key)return false;
+  field.value=showDateKey(key);return true;
+}
+function showStatement(){
+  const fields=['statementFrom','statementTo'].map(id=>document.getElementById(id)),wrong=fields.find(field=>!completeStatementDate(field));
+  renderStatement();
+  if(wrong){wrong.focus();return notify(BAD_DATE)}
+  const [from,to]=fields.map(field=>parseManualDate(field.value));
+  if(from&&to&&from>to){fields[0].focus();return notify('تاريخ البداية يجب أن يكون قبل تاريخ النهاية')}
+  revealStatement();
+}
+// الكشف تحت الأزرار: لو كان خارج الشاشة تنزل الصفحة إليه
+function revealStatement(){
+  const box=document.getElementById('statementResult').parentElement;
+  if(box.getBoundingClientRect().top>innerHeight*.5)box.scrollIntoView({block:'start'});
+}
 
 /* ===== استيراد حسابات العملاء والدفعات من Excel =====
    الرصيد السابق سند بعلامة opening، والدفعة تحصيل. كلاهما historicalImport فلا يغيّر الخزنة.
