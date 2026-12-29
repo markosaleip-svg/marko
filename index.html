@@ -324,8 +324,9 @@
     <div class="box">
       <h2>إنشاء سند</h2>
       <div class="grid">
-        <div class="field"><label>الطرف</label><select id="voucherContact" onchange="renderVoucherMoney()"></select></div>
-        <div class="field"><label>النوع</label><select id="voucherType"><option value="receipt">سند قبض</option><option value="payment">سند صرف</option></select></div>
+        <div class="field"><label for="voucherParty">سند لـ</label><select id="voucherParty" onchange="setVoucherParty(this.value);renderVouchers()"><option value="customer">العملاء</option><option value="supplier">الموردون</option></select></div>
+        <div class="field"><label for="voucherContact" id="voucherContactLabel">العميل</label><select id="voucherContact" onchange="renderVouchers()"></select></div>
+        <div class="field"><label for="voucherType">النوع</label><select id="voucherType"><option value="receipt">سند قبض</option><option value="payment">سند صرف</option></select></div>
         <div class="field"><label>المبلغ</label><input id="voucherAmount" class="numeric-input" type="number" inputmode="decimal" min="0" step="0.01" oninput="renderVoucherMoney()"></div>
         <div class="field" id="voucherCurrencyField" style="display:none"><label for="voucherCurrency">المبلغ مكتوب بـ</label><select id="voucherCurrency" onchange="renderVoucherMoney()"><option value="CNY">يوان صيني (RMB)</option><option value="">جنيه مصري</option></select></div>
         <div class="field" id="voucherRateField" style="display:none"><label for="voucherRate">سعر الصرف: اليوان بكم جنيه</label><input id="voucherRate" type="text" inputmode="decimal" autocomplete="off" oninput="renderVoucherMoney()"></div>
@@ -335,7 +336,7 @@
       </div>
       <div id="voucherMoney" class="hint" style="margin-top:12px" aria-live="polite"></div>
     </div>
-    <div class="box"><h2>السندات</h2><div id="vouchersTable" class="table-wrap"></div></div>
+    <div class="box"><h2 id="vouchersTitle">السندات</h2><div id="vouchersTable" class="table-wrap"></div></div>
   </section>
 
   <section id="expenses" class="page">
@@ -2814,7 +2815,8 @@ async function deleteInvoice(id){
 
 function addVoucher(){
   const contactId=Number(document.getElementById('voucherContact').value),amount=Number(document.getElementById('voucherAmount').value||0);
-  if(!contactId||amount<=0)return notify('اختر الطرف وأدخل مبلغاً صحيحاً');
+  if(!contactId){document.getElementById('voucherContact').focus();return notify(document.getElementById('voucherParty').value==='supplier'?'اختر المورد':'اختر العميل')}
+  if(!(amount>0))return notify('أدخل مبلغاً صحيحاً');
   const yuan=isYuan(contactId),rate=yuan?readRate('voucherRate'):0,typed=document.getElementById('voucherCurrency').value==='CNY';
   if(yuan&&!rate)return askRate('voucherRate');
   const fx=yuan&&{code:'CNY',rate,amount:typed?round2(amount):round2(amount/rate)};if(fx&&!(fx.amount>0))return notify('المبلغ أقل من أن يُسجل باليوان');
@@ -2822,7 +2824,7 @@ function addVoucher(){
   const now=new Date();
   db.vouchers.push({id:nextId(db.vouchers),date:now.toLocaleDateString('ar-EG'),dateKey:localDateKey(now),createdAt:now.toISOString(),contactId,type:document.getElementById('voucherType').value,amount:fx&&typed?round2(amount*rate):amount,note:document.getElementById('voucherNote').value.trim(),...channelOf('voucherChannel'),...(fx?{fx}:{})});
   document.getElementById('voucherChannel').value='';document.getElementById('voucherCurrency').value='CNY';document.getElementById('voucherRate').value='';
-  document.getElementById('voucherAmount').value='';document.getElementById('voucherNote').value='';save();notify('تم حفظ السند');if(opt('openReceipt'))openReceipt('voucher',db.vouchers.at(-1).id);
+  document.getElementById('voucherContact').value='';document.getElementById('voucherAmount').value='';document.getElementById('voucherNote').value='';save();notify('تم حفظ السند');if(opt('openReceipt'))openReceipt('voucher',db.vouchers.at(-1).id);
 }
 async function deleteVoucher(id){
   if(adminBlocked())return;
@@ -2904,10 +2906,22 @@ function renderContactChoices(){
   const customerOpts='<option value="">اختر العميل</option>'+customers.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
   ['invoiceCustomer','collectionCustomer'].forEach(id=>{const el=document.getElementById(id);el.innerHTML=id==='invoiceCustomer'?customerOpts:customers.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')});
   if(invoiceDraft.length)document.getElementById('invoiceCustomer').value=String(invoiceDraftCustomerId);
-  const contactOpts=db.contacts.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
-  document.getElementById('voucherContact').innerHTML=contactOpts;
-  fillStatementContacts();
+  fillVoucherContacts();fillStatementContacts();
 }
+/* السندات: العملاء وحدهم أو الموردون وحدهم. الاسم يُختار في كل سند ولا يتغير وحده عند تحديث البيانات */
+const partyType=id=>db.contacts.find(c=>c.id===Number(id))?.type==='supplier'?'supplier':'customer';
+function fillVoucherContacts(){
+  const type=document.getElementById('voucherParty').value,select=document.getElementById('voucherContact'),chosen=select.value,word=type==='supplier'?'المورد':'العميل';
+  document.getElementById('voucherContactLabel').textContent=word;
+  select.innerHTML=`<option value="">اختر ${word}</option>`+db.contacts.filter(c=>partyType(c.id)===type).map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+  select.value=chosen;if(select.selectedIndex<0)select.value='';
+}
+// المعتاد: قبض من العميل وصرف للمورد، ويمكن تغييره
+function setVoucherParty(type){
+  const note=document.getElementById('voucherNote');if(type!=='supplier'&&note.value==='سداد للمورد')note.value='';
+  document.getElementById('voucherParty').value=type;document.getElementById('voucherType').value=type==='supplier'?'payment':'receipt';fillVoucherContacts();
+}
+function pickVoucherContact(id){setVoucherParty(partyType(id));document.getElementById('voucherContact').value=String(id)}
 // كشف الحساب: العملاء وحدهم أو الموردون وحدهم، ولكل نوع آخر اسم تم اختياره
 const statementChosen={};
 function fillStatementContacts(){
@@ -3461,8 +3475,10 @@ function renderCredit(){
 }
 function renderVouchers(){
   renderVoucherMoney();
-  document.getElementById('vouchersTable').innerHTML=db.vouchers.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>الطرف</th><th>النوع</th><th>المبلغ</th><th>الوسيلة</th><th>البيان</th><th></th></tr></thead><tbody>${[...db.vouchers].reverse().filter(inThisYear).map(v=>`<tr><td>${v.id}</td><td>${escapeHtml(docDate(v))}</td><td>${escapeHtml(contactName(v.contactId))}</td><td>${v.opening?'رصيد سابق':v.type==='receipt'?'قبض':'صرف'}</td><td class="num">${recordMoney(v,'amount')}</td><td>${channelName(v)}</td><td>${escapeHtml(v.note||'-')}</td><td>${v.opening?'':`<div class="actions"><button class="btn btn-dark btn-sm" onclick="openReceipt('voucher',${v.id})">إيصال</button></div>`}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">لا توجد سندات بعد</div>';
-  yearTail('vouchersTable',db.vouchers.filter(inThisYear).length,db.vouchers.filter(v=>!inThisYear(v)).length,'سندات','payments');
+  const party=document.getElementById('voucherParty').value,who=Number(document.getElementById('voucherContact').value),all=db.vouchers.filter(v=>who?v.contactId===who:partyType(v.contactId)===party),list=all.filter(inThisYear);
+  document.getElementById('vouchersTitle').textContent=who?`سندات ${contactName(who)}`:party==='supplier'?'سندات الموردين':'سندات العملاء';
+  document.getElementById('vouchersTable').innerHTML=list.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>الطرف</th><th>النوع</th><th>المبلغ</th><th>الوسيلة</th><th>البيان</th><th></th></tr></thead><tbody>${list.reverse().map(v=>`<tr><td>${v.id}</td><td>${escapeHtml(docDate(v))}</td><td>${escapeHtml(contactName(v.contactId))}</td><td>${v.opening?'رصيد سابق':v.type==='receipt'?'قبض':'صرف'}</td><td class="num">${recordMoney(v,'amount')}</td><td>${channelName(v)}</td><td>${escapeHtml(v.note||'-')}</td><td>${v.opening?'':`<div class="actions"><button class="btn btn-dark btn-sm" onclick="openReceipt('voucher',${v.id})">إيصال</button></div>`}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">لا توجد سندات بعد</div>';
+  yearTail('vouchersTable',list.length,all.length-list.length,'سندات','payments');
 }
 // كل حركات الطرف مرتبة من الأقدم للأحدث، لكشف الحساب والإيصالات
 function accountRows(id){
@@ -3740,9 +3756,8 @@ function renderSupplierBalances(){
 }
 function paySupplier(id){
   goPage('vouchers');
-  document.getElementById('voucherContact').value=String(id);
-  document.getElementById('voucherType').value='payment';
-  document.getElementById('voucherAmount').value=supplierDue(id);document.getElementById('voucherCurrency').value='CNY';document.getElementById('voucherRate').value='';renderVoucherMoney();
+  pickVoucherContact(id);document.getElementById('voucherType').value='payment';
+  document.getElementById('voucherAmount').value=supplierDue(id);document.getElementById('voucherCurrency').value='CNY';document.getElementById('voucherRate').value='';renderVouchers();
   document.getElementById('voucherNote').value='سداد للمورد';
   document.getElementById('voucherAmount').focus();
 }
