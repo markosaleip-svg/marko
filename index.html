@@ -4726,7 +4726,7 @@ async function postQuote(){
 /* ===== الطلبيات وبالطريق =====
    order: طلبية عميل أو طلبية لصاحب البرنامج (customerId = 0)، ولا تغيّر المخزون ولا الحسابات.
    transit: ما تم شراؤه فعلًا من سطر في طلبية. الوصول محسوب من فواتير الشراء (line.transit)، فحذف الفاتورة يرجعه بالطريق. */
-var orderDraft=[],orderEditing=null,receiveRows=[];
+var orderDraft=[],orderEditing=null,orderFix=null,receiveRows=[];
 const ORDER_PICKS={order:new Map(),transit:new Map(),side:new Map()},PICK_LISTS={order:'buyList',transit:'transitList',side:'sideList'};
 const orderField=id=>document.getElementById(id);
 function orderNumber(order){return `ORD-${String(order.id).padStart(3,'0')}`}
@@ -4901,6 +4901,39 @@ function setOrderQty(index,value){
   else line.qty=qty;
   renderOrderDraft();
 }
+/* تصحيح الاسم والرقم والموديل والعملة في صنف مكتوب. orderFix ما يُكتب الآن، ولا يدخل الطلبية إلا بعد «تم» */
+function openOrderFix(index){
+  if(orderFix&&!applyOrderFix())return;
+  const line=orderDraft[index];if(!line)return;
+  orderFix={id:line.id,itemName:line.itemName,itemNumber:line.itemNumber||'',itemModel:line.itemModel||'',currency:line.currency||''};
+  renderOrderDraft();orderField('fixName').focus();
+}
+function typeOrderFix(key,value){
+  orderFix[key]=value;
+  const item=key==='itemName'&&value.includes(' — ')&&db.items.find(entry=>orderItemText(entry)===value);if(!item)return;
+  Object.assign(orderFix,{itemName:item.name,itemNumber:productNumber(item),itemModel:item.model||''});renderOrderDraft();orderField('fixNumber').focus();
+}
+function closeOrderFix(){orderFix=null;renderOrderDraft()}
+function applyOrderFix(){
+  const line=orderDraft.find(entry=>entry.id===orderFix.id);if(!line){closeOrderFix();return true}
+  const part={itemName:orderFix.itemName.trim(),itemNumber:orderFix.itemNumber.trim(),itemModel:orderFix.itemModel.trim()};
+  if(!part.itemName){orderField('fixName')?.focus();notify('اكتب اسم الصنف');return false}
+  // بعد التصحيح قد يطابق صنفًا آخر في الطلبية: تُجمع الكمية ولا يتكرر، ويبقى السطر الذي تم الشراء منه
+  const same=orderDraft.find(other=>other!==line&&Object.keys(part).every(key=>normalizeSearch(other[key])===normalizeSearch(part[key])));
+  if(same&&draftBought(line)&&draftBought(same)){notify('هذا الصنف موجود في الطلبية مرة أخرى، وتم الشراء من الاثنين، فلا يمكن جمعهما');return false}
+  Object.assign(line,part);if(orderFix.currency)line.currency=orderFix.currency;else delete line.currency;
+  if(same){
+    const keep=draftBought(same)?same:line,gone=keep===line?same:line,cost=line.cost?line:same;
+    const prices=orderPrices(cost.cost,cost.currency,line.price||same.price);
+    keep.qty=round2(keep.qty+gone.qty);['cost','currency','price'].forEach(key=>delete keep[key]);Object.assign(keep,part,prices);
+    orderDraft=orderDraft.filter(entry=>entry!==gone);notify(`الصنف موجود في الطلبية، فأصبحت كميته ${keep.qty}`);
+  }
+  closeOrderFix();return true;
+}
+function orderFixHtml(){
+  const field=(id,key,label,extra='')=>`<div class="field"><label for="${id}">${label}</label><input id="${id}" type="text" autocomplete="off"${extra} value="${escapeHtml(orderFix[key])}" oninput="typeOrderFix('${key}',this.value)"></div>`;
+  return `<div class="quote-row" id="orderFixRow" onkeydown="if(event.key==='Enter'&&event.target.tagName==='INPUT'){event.preventDefault();applyOrderFix()}"><div style="flex:1 1 100%;min-width:0"><div class="grid">${field('fixName','itemName','اسم الصنف',' list="orderItems"')}${field('fixNumber','itemNumber','رقم القطعة (اختياري)')}${field('fixModel','itemModel','موديل السيارة (اختياري)')}<div class="field"><label for="fixCurrency">عملة سعر الشراء</label><select id="fixCurrency" onchange="typeOrderFix('currency',this.value)"><option value="">جنيه</option><option value="CNY"${orderFix.currency?' selected':''}>يوان</option></select></div></div><div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button type="button" class="btn btn-primary" onclick="applyOrderFix()">تم</button><button type="button" class="btn btn-dark" onclick="closeOrderFix()">إلغاء</button></div></div></div>`;
+}
 function removeOrderLine(index){
   if(draftBought(orderDraft[index]))return notify('هذا الصنف تم شراؤه. أرجعه أولًا من صفحة «بالطريق».');
   orderDraft.splice(index,1);renderOrderDraft();
@@ -4909,10 +4942,10 @@ function renderOrderDraft(){
   const editing=orderEditing&&db.orders.find(order=>order.id===orderEditing);
   orderField('orderFormTitle').textContent=editing?`تعديل الطلبية ${orderNumber(editing)}`:'طلبية جديدة';
   orderField('orderCancel').hidden=!orderDraft.length&&!orderEditing;
-  orderField('orderDraftTable').innerHTML=orderDraft.length?orderDraft.map((line,index)=>`<div class="quote-row pick-row"><div class="quote-info"><strong>${escapeHtml(line.itemName)}</strong><small>${partText(line)}</small></div><div class="actions"><label class="mini">الكمية<input type="number" inputmode="decimal" min="0" value="${line.qty}" aria-label="كمية ${escapeHtml(line.itemName)}" onchange="setOrderQty(${index},this.value)"></label><label class="mini">شراء (${line.currency?'يوان':'جنيه'})<input type="number" inputmode="decimal" min="0" step="0.01" value="${line.cost||''}" aria-label="سعر شراء ${escapeHtml(line.itemName)}" onchange="setOrderPrice(${index},'cost',this.value)"></label><label class="mini">بيع (جنيه)<input type="number" inputmode="decimal" min="0" step="0.01" value="${line.price||''}" aria-label="سعر بيع ${escapeHtml(line.itemName)}" onchange="setOrderPrice(${index},'price',this.value)"></label><button type="button" class="btn btn-danger btn-sm" onclick="removeOrderLine(${index})">إزالة</button></div></div>`).join('')+(orderTotals(orderDraft)?`<p style="margin:12px 0 0"><strong>${orderTotals(orderDraft)}</strong></p>`:''):'<div class="empty">أضف الأصناف المطلوبة</div>';
+  orderField('orderDraftTable').innerHTML=orderDraft.length?orderDraft.map((line,index)=>orderFix?.id===line.id?orderFixHtml():`<div class="quote-row pick-row"><div class="quote-info"><strong>${escapeHtml(line.itemName)}</strong><small>${partText(line)}</small></div><div class="actions"><label class="mini">الكمية<input type="number" inputmode="decimal" min="0" value="${line.qty}" aria-label="كمية ${escapeHtml(line.itemName)}" onchange="setOrderQty(${index},this.value)"></label><label class="mini">شراء (${line.currency?'يوان':'جنيه'})<input type="number" inputmode="decimal" min="0" step="0.01" value="${line.cost||''}" aria-label="سعر شراء ${escapeHtml(line.itemName)}" onchange="setOrderPrice(${index},'cost',this.value)"></label><label class="mini">بيع (جنيه)<input type="number" inputmode="decimal" min="0" step="0.01" value="${line.price||''}" aria-label="سعر بيع ${escapeHtml(line.itemName)}" onchange="setOrderPrice(${index},'price',this.value)"></label><button type="button" class="btn btn-dark btn-sm" onclick="openOrderFix(${index})">تعديل الصنف</button><button type="button" class="btn btn-danger btn-sm" onclick="removeOrderLine(${index})">إزالة</button></div></div>`).join('')+(orderTotals(orderDraft)?`<p style="margin:12px 0 0"><strong>${orderTotals(orderDraft)}</strong></p>`:''):'<div class="empty">أضف الأصناف المطلوبة</div>';
 }
 function clearOrderForm(){
-  orderDraft=[];orderEditing=null;showImportProblems('orderProblems',[]);
+  orderDraft=[];orderEditing=null;orderFix=null;showImportProblems('orderProblems',[]);
   ['orderCustomer','orderNote','orderName','orderNumber','orderModel','orderCost','orderCurrency','orderPrice'].forEach(id=>orderField(id).value='');orderField('orderQty').value='1';
 }
 async function cancelOrder(){if(orderDraft.length&&!await ask('مسح ما كتبته بدون حفظ؟'))return;clearOrderForm();typedSinceSave=false;renderOrders()}
@@ -4920,10 +4953,13 @@ function saveOrder(){
   const who=orderField('orderCustomer').value;
   if(!who)return notify('اختر العميل، أو «طلبية لي»');
   if(orderField('orderName').value.trim())return notify('اضغط «إضافة صنف» أولًا، أو امسح الصنف المكتوب');
+  if(orderFix&&!applyOrderFix())return;
   if(!orderDraft.length)return notify(orderEditing?'الطلبية بلا أصناف. لحذفها كلها اضغط «إلغاء»، ثم «حذف» أمامها في «الطلبيات المسجلة».':'أضف صنفًا واحدًا على الأقل');
   const values={customerId:who==='own'?0:Number(who),note:orderField('orderNote').value.trim(),items:orderDraft},old=orderEditing&&db.orders.find(order=>order.id===orderEditing);
   const order=old?Object.assign(old,values):{id:nextId(db.orders),...stamp(),...values};
   if(!old)db.orders.push(order);
+  // ما تم شراؤه من الطلبية يحمل نسخة من الاسم، فيتصحح معها في «بالطريق»
+  else db.transit.filter(record=>record.orderId===order.id).forEach(record=>{const line=order.items.find(entry=>entry.id===record.lineId);if(line)Object.assign(record,{itemName:line.itemName,itemNumber:line.itemNumber,itemModel:line.itemModel})});
   clearOrderForm();save();notify(`تم حفظ الطلبية ${orderNumber(order)}`);
 }
 async function editOrder(id){
