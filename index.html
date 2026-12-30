@@ -154,12 +154,14 @@
         <button class="btn btn-primary" onclick="addInvoiceLine()">إضافة صنف</button>
       </div>
       
+      <div id="invoiceHoldInfo" class="held" style="margin-top:12px" aria-live="polite" hidden></div>
       <div id="itemSalesHistory" class="table-wrap" style="margin-top:14px;display:none">
       </div>
     </div>
     <div class="box">
       <div class="box-head"><h2>أصناف الفاتورة الحالية</h2><button class="btn btn-success" onclick="saveInvoice()">حفظ وإصدار الفاتورة <kbd>Ctrl S</kbd></button></div>
       <div id="invoiceDraftTable" class="table-wrap"></div>
+      <div id="invoiceHoldShort"></div>
       <div class="grid" style="margin-top:16px">
         <div class="field sale-only"><label for="invoiceDiscount">الخصم على الفاتورة</label><div class="duo"><input id="invoiceDiscount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"><select id="invoiceDiscountMode" aria-label="نوع الخصم"><option value="amount">جنيه</option><option value="percent">%</option></select></div></div>
         <div class="field"><label for="invoicePayment">طريقة الدفع</label><select id="invoicePayment"><option value="credit" selected>آجل أو دفع جزء</option><option value="cash">نقدي (مدفوعة بالكامل)</option></select></div>
@@ -2882,7 +2884,10 @@ async function saveInvoice(){
   if(type==='sale'){
     if(figures.discount>0&&figures.discount>=figures.gross)return notify('الخصم يجب أن يكون أقل من إجمالي الفاتورة');
     if(figures.paid>figures.total)return notify(`المدفوع أكبر من المطلوب (${money(figures.total)})`);
-    if(discountTooBig(figures.gross,figures.discount)||await belowCostStops(invoiceDraft,figures.gross,figures.total))return;
+    if(discountTooBig(figures.gross,figures.discount))return;
+    const held=saleHoldShort();
+    if(held.length&&!await ask(`كميات محجوزة لعملاء آخرين في فواتير مبدئية:\n${held.slice(0,6).join('\n')}${held.length>6?`\nوأصناف أخرى: ${held.length-6}`:''}\n\nهل تريد البيع رغم ذلك؟`))return;
+    if(await belowCostStops(invoiceDraft,figures.gross,figures.total))return;
   }
   if(type==='return'){
     const value=figures.total,balance=customerBalance(customerId);
@@ -3146,6 +3151,30 @@ function chooseReturnSource(invoiceId,itemId){
   document.getElementById('invoiceItem').value=String(itemId);
   onInvoiceItemChange();
 }
+/* فاتورة البيع والمحجوز في الفواتير المبدئية: تنبيه فقط، والبيع من الموجود يبقى مسموحًا.
+   حجز نفس العميل لا يُحسب عليه، والأسماء تختفي لو صفحة الفواتير المبدئية مقفولة */
+function saleHold(itemId,customerId,holds){
+  const hold=holds.get(itemId);if(!hold)return null;
+  const own=hold.by.get(customerId)||0,by=new Map([...hold.by].filter(([id])=>id!==customerId));
+  return {qty:round2(hold.qty-own),by,own};
+}
+function saleHoldText(hold){return pageClosed('quotes')?`محجوز ${hold.qty} في فواتير مبدئية`:holdText(hold)}
+function saleHoldShort(){
+  if(invoiceDraftType!=='sale'||!invoiceDraft.length)return [];
+  const holds=quoteHolds(null),wanted=new Map();invoiceDraft.forEach(line=>wanted.set(line.itemId,round2((wanted.get(line.itemId)||0)+line.qty)));
+  return [...wanted].flatMap(([id,qty])=>{
+    const item=db.items.find(entry=>entry.id===id),hold=saleHold(id,Number(invoiceDraftCustomerId),holds);
+    return item&&hold?.qty&&qty>round2(item.qty-hold.qty)?[`${item.name}: المطلوب ${qty}، الموجود ${item.qty}، ${saleHoldText(hold)}`]:[];
+  });
+}
+function renderSaleHolds(item){
+  const info=document.getElementById('invoiceHoldInfo'),customerId=Number(document.getElementById('invoiceCustomer').value),hold=item&&document.getElementById('invoiceType').value==='sale'?saleHold(item.id,customerId,quoteHolds(null)):null,parts=[];
+  if(hold?.qty)parts.push(`${saleHoldText(hold)}. المتاح بدون المحجوز: ${Math.max(0,round2(item.qty-hold.qty))}`);
+  if(hold?.own)parts.push(`لهذا العميل فاتورة مبدئية فيها ${hold.own} من هذا الصنف. لو هذا هو نفس الطلب، رحّلها بدل عمل فاتورة جديدة`);
+  info.hidden=!parts.length;info.textContent=parts.join('. ');
+  const short=saleHoldShort();
+  document.getElementById('invoiceHoldShort').innerHTML=short.length?`<div class="quote-short"><strong>هذه الكميات محجوزة لعملاء آخرين:</strong>${short.map(text=>`<div>${escapeHtml(text)}</div>`).join('')}</div>`:'';
+}
 function updateInvoiceAvailableQty(){
   const picked=db.items.find(entry=>entry.id===Number(document.getElementById('invoiceItem').value));
   document.getElementById('invoicePartNumber').value=picked?productNumber(picked):'';
@@ -3167,6 +3196,7 @@ function updateInvoiceAvailableQty(){
     output.value=item?String(item.qty):'0';
     stockPrice.value=item?Number(item.price||0).toFixed(2):'0.00';
   }
+  renderSaleHolds(item);
 }
 function updateInvoiceItemPriceLabels(){
   const label=document.getElementById('invoiceStockPriceLabel');
