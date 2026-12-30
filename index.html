@@ -225,7 +225,7 @@
     <div class="box">
       <div class="box-head"><h2>الفواتير المبدئية المحفوظة</h2><span id="quoteSummary" style="color:var(--muted)"></span></div>
       <div class="duo"><input id="quoteSearch" type="search" aria-label="بحث في الفواتير المبدئية" placeholder="ابحث بالعميل أو الرقم أو الصنف..." oninput="renderQuoteList()" style="min-width:0;flex:1"><select id="quoteState" aria-label="حالة الفاتورة" onchange="renderQuoteList()"><option value="open">لم تُرحّل</option><option value="posted">تم ترحيلها</option><option value="all">الكل</option></select></div>
-      <div class="actions" id="quoteSendBar" style="align-items:center;margin-top:12px" hidden><button type="button" class="btn btn-dark btn-sm" id="quoteListAll" onclick="pickAllQuotes()">تحديد الكل</button><button type="button" class="btn btn-success btn-sm" id="quoteSendPdf" data-quote-pdf onclick="sendQuotesPdf([...quotePicks])">إرسال PDF</button><button type="button" class="btn btn-warning btn-sm" id="quoteSendExcel" onclick="sendQuotesExcel([...quotePicks])">إرسال Excel</button></div>
+      <div class="actions" id="quoteSendBar" style="align-items:center;margin-top:12px" hidden><button type="button" class="btn btn-dark btn-sm" id="quoteListAll" onclick="pickAllQuotes()">تحديد الكل</button><button type="button" class="btn btn-success btn-sm" id="quoteSendPdf" data-quote-pdf onclick="sendQuotesPdf([...quotePicks])">إرسال PDF</button><button type="button" class="btn btn-warning btn-sm" id="quoteSendExcel" onclick="sendQuotesExcel([...quotePicks])">إرسال Excel</button><button type="button" class="btn btn-danger btn-sm" id="quoteDropPicked" onclick="askDropQuotes([...quotePicks])">حذف المحدد</button></div>
       <div id="quoteList"></div>
     </div>
   </section>
@@ -4546,11 +4546,27 @@ async function editQuote(id){
 }
 async function deleteQuote(id){
   if(adminBlocked())return;
-  const quote=db.quotes.find(entry=>entry.id===id);if(!quote)return;
-  if(quoteEditing===id)return notify('الفاتورة مفتوحة للتعديل الآن. احفظها أو ألغِ التعديل أولًا.');
-  const invoice=quoteInvoice(quote);
-  if(!await ask(`حذف الفاتورة المبدئية ${quoteNumber(quote)}؟\n${contactName(quote.customerId)} — ${money(quote.total)}\n${invoice?`فاتورة البيع رقم ${invoice.id} ستبقى كما هي.`:'لن يتغير المخزون ولا حساب العميل.'}${TRASH_NOTE}`))return;
-  toTrash('quotes',quote);db.quotes=db.quotes.filter(entry=>entry.id!==id);closeModal('quoteModal');save();notify(TRASH_DONE);
+  return dropQuotes([id]);
+}
+// الحذف من صفحة الفواتير المبدئية: كلمة السر تُطلب في مكانها
+function askDropQuotes(ids){
+  const list=db.quotes.filter(quote=>ids.includes(quote.id));if(!list.length)return;
+  if(adminReady)return dropQuotes(ids);
+  if(!db.lock){goPage('admin');return notify('حدد كلمة سر للضبط أولًا، وبعدها احذف الفاتورة المبدئية')}
+  askPage(list.length===1?`حذف الفاتورة المبدئية ${quoteNumber(list[0])} بكلمة سر الضبط`:`حذف الفواتير المبدئية المحددة (${list.length}) بكلمة سر الضبط`,()=>dropQuotes(ids));
+}
+async function dropQuotes(ids){
+  const picked=()=>db.quotes.filter(quote=>ids.includes(quote.id)),open=()=>ids.includes(quoteEditing)?`الفاتورة ${quoteNumber({id:quoteEditing})} مفتوحة للتعديل الآن. احفظها أو ألغِ التعديل أولًا.`:'';
+  if(open())return notify(open());
+  const shown=picked();if(!shown.length)return;
+  const [quote]=shown,invoice=quoteInvoice(quote),posted=shown.filter(quoteInvoice).length;
+  const text=shown.length===1?`حذف الفاتورة المبدئية ${quoteNumber(quote)}؟\n${contactName(quote.customerId)} — ${money(quote.total)}\n${invoice?`فاتورة البيع رقم ${invoice.id} ستبقى كما هي.`:'لن يتغير المخزون ولا حساب العميل.'}`
+    :`حذف الفواتير المبدئية المحددة؟ عددها: ${shown.length}\n${shown.slice(0,6).map(one=>`${quoteNumber(one)} — ${contactName(one.customerId)} — ${money(one.total)}`).join('\n')}${shown.length>6?`\nوفواتير أخرى: ${shown.length-6}`:''}\n${posted?`منها فواتير رُحّلت (${posted})، وفواتير البيع الخاصة بها ستبقى كما هي.`:'لن يتغير المخزون ولا حساب العملاء.'}`;
+  if(!await ask(text+TRASH_NOTE))return;
+  // المزامنة قد تغيّر البيانات أثناء السؤال
+  if(open())return notify(open());
+  const agreed=new Set(shown.map(one=>one.id)),gone=picked().filter(one=>agreed.has(one.id));if(!gone.length)return notify('الفاتورة المبدئية لم تعد موجودة');
+  gone.forEach(one=>{toTrash('quotes',one);quotePicks.delete(one.id)});db.quotes=db.quotes.filter(one=>!gone.includes(one));closeModal('quoteModal');save();notify(TRASH_DONE);
 }
 /* ===== إرسال الفواتير المبدئية: واحدة أو أكثر في ملف واحد ===== */
 var quotePicks=new Set();
@@ -4562,7 +4578,7 @@ function labelQuotePicks(){
   const checks=quoteChecks(),count=quotePicks.size;
   quoteField('quoteSendBar').hidden=!checks.length&&!count;
   quoteField('quoteListAll').textContent=checks.length&&checks.every(check=>check.checked)?'إلغاء تحديد الكل':`تحديد الكل (${checks.length})`;
-  [['quoteSendPdf','إرسال PDF'],['quoteSendExcel','إرسال Excel']].forEach(([id,text])=>{if(!pdfWorking||id!=='quoteSendPdf'){quoteField(id).textContent=count?`${text} (${count})`:text;quoteField(id).disabled=!count}});
+  [['quoteSendPdf','إرسال PDF'],['quoteSendExcel','إرسال Excel'],['quoteDropPicked','حذف المحدد']].forEach(([id,text])=>{if(!pdfWorking||id!=='quoteSendPdf'){quoteField(id).textContent=count?`${text} (${count})`:text;quoteField(id).disabled=!count}});
 }
 // ملف واحد لأكثر من عميل يكشف لكل واحد أسعار غيره، لذلك نسأل أولًا
 async function quotesToSend(ids){
@@ -4614,7 +4630,7 @@ function renderQuoteList(){
   const all=quoteHolds(null),tight=new Set(db.items.filter(item=>(all.get(item.id)?.qty||0)>Number(item.qty||0)).map(item=>item.id));
   quoteField('quoteList').innerHTML=list.length?list.map(quote=>{
     const invoice=quoteInvoice(quote),clash=invoice?[]:[...new Set(quote.items.map(line=>Number(line.itemId)))].filter(id=>tight.has(id)).map(id=>{const item=itemOf(id);return `«${item.name}» محجوز ${all.get(id).qty} والموجود ${item.qty}`});
-    return `<div class="quote-row"><label class="pick"><input type="checkbox" data-quote="${quote.id}" aria-label="تحديد ${quoteNumber(quote)}" onchange="pickQuote(${quote.id},this.checked)"${quotePicks.has(quote.id)?' checked':''}><span class="quote-info"><strong>${escapeHtml(contactName(quote.customerId))}</strong> <span class="badge ${invoice?'good':'credit'}">${invoice?`رُحّلت لفاتورة ${invoice.id}`:'لم تُرحّل'}</span><small><bdi>${quoteNumber(quote)}</bdi>، ${docDate(quote)}، ${escapeHtml(invoiceItemNames(quote))}</small>${clash.length?`<small class="clash">الرصيد لا يكفي كل الفواتير المبدئية: ${escapeHtml(clash.slice(0,3).join('، '))}${clash.length>3?`، وأصناف أخرى: ${clash.length-3}`:''}</small>`:''}</span></label><strong class="quote-total">${money(quote.total)}</strong><div class="actions"><button type="button" class="btn btn-dark btn-sm" data-quote-pdf onclick="sendQuotesPdf([${quote.id}])">إرسال</button>${invoice?`<button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceModal(${invoice.id})">فاتورة البيع</button>`:`<button type="button" class="btn btn-success btn-sm" onclick="openPosting(${quote.id})">ترحيل</button>`}<button type="button" class="btn btn-dark btn-sm" onclick="openQuote(${quote.id})">عرض وطباعة</button>${invoice?'':`<button type="button" class="btn btn-dark btn-sm" onclick="editQuote(${quote.id})">تعديل</button>`}</div></div>`;
+    return `<div class="quote-row"><label class="pick"><input type="checkbox" data-quote="${quote.id}" aria-label="تحديد ${quoteNumber(quote)}" onchange="pickQuote(${quote.id},this.checked)"${quotePicks.has(quote.id)?' checked':''}><span class="quote-info"><strong>${escapeHtml(contactName(quote.customerId))}</strong> <span class="badge ${invoice?'good':'credit'}">${invoice?`رُحّلت لفاتورة ${invoice.id}`:'لم تُرحّل'}</span><small><bdi>${quoteNumber(quote)}</bdi>، ${docDate(quote)}، ${escapeHtml(invoiceItemNames(quote))}</small>${clash.length?`<small class="clash">الرصيد لا يكفي كل الفواتير المبدئية: ${escapeHtml(clash.slice(0,3).join('، '))}${clash.length>3?`، وأصناف أخرى: ${clash.length-3}`:''}</small>`:''}</span></label><strong class="quote-total">${money(quote.total)}</strong><div class="actions"><button type="button" class="btn btn-dark btn-sm" data-quote-pdf onclick="sendQuotesPdf([${quote.id}])">إرسال</button>${invoice?`<button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceModal(${invoice.id})">فاتورة البيع</button>`:`<button type="button" class="btn btn-success btn-sm" onclick="openPosting(${quote.id})">ترحيل</button>`}<button type="button" class="btn btn-dark btn-sm" onclick="openQuote(${quote.id})">عرض وطباعة</button>${invoice?'':`<button type="button" class="btn btn-dark btn-sm" onclick="editQuote(${quote.id})">تعديل</button>`}<button type="button" class="btn btn-danger btn-sm" onclick="askDropQuotes([${quote.id}])">حذف</button></div></div>`;
   }).join(''):`<div class="empty">${!db.quotes.length?'لا توجد فواتير مبدئية بعد':query?'لا توجد نتائج مطابقة':state==='open'?'كل الفواتير المبدئية تم ترحيلها':'لا توجد فواتير هنا'}</div>`;
   labelQuotePicks();
 }
