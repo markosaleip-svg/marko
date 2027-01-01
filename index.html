@@ -6459,24 +6459,20 @@ async function copyReceiptImage(){
 }
 
 /* ===== الإرسال لرقم العميل المسجل مباشرة =====
-   واتساب يسمح للصفحة بفتح محادثة رقم معين برسالة مكتوبة، ولا يسمح بإرفاق ملف فيها.
-   لذلك تُكتب الفاتورة نفسها في الرسالة، وتُنسخ صورتها لمن يريد لصقها في المحادثة. */
-function chatText(doc,show={}){
-  const ltr=text=>`\u2066${text}\u2069`,blank=value=>!value||value==='-';
-  const head=[`السلام عليكم ${doc.party}،`,`*${doc.title} ${ltr(doc.number)}*`,`${companyName()} ${companyLine()}`.trim(),...doc.meta.map(([label,value])=>`${label}: ${value}`),''];
-  const lines=(doc.lines||[]).map((line,index)=>`${index+1}) ${line.name}${blank(line.model)?'':`، ${line.model}`}${blank(line.number)?'':`، ${ltr(line.number)}`}\n${line.qty} × ${line.price} = ${line.total}`);
-  const end=doc.receipt?[...(doc.receipt.note?[`البيان: ${doc.receipt.note}`]:[]),...doc.receipt.balances.map(([label,value])=>`${label}: ${value}`)]
-    :['',...(doc.pre||[]).map(([label,value])=>`${label}: ${value}`),`*${doc.totalLabel}: ${docMoney(doc.total,doc.code)}*`,...(doc.sums||[]).map(([label,value])=>`${label}: ${value}`),...(show.before?[`الرصيد السابق: ${doc.before}`]:[]),...(show.after?[`الرصيد الإجمالي: ${doc.after}`]:[]),...(doc.note?[`ملاحظات: ${doc.note}`]:[])];
-  // رابط أطول من ذلك قد لا يفتح
-  let kept=lines.length;const build=()=>[...head,...lines.slice(0,kept),...(kept<lines.length?[`وأصناف أخرى: ${lines.length-kept}. التفاصيل في صورة الفاتورة.`]:[]),...end].join('\n');
-  while(kept&&encodeURIComponent(build()).length>6000)kept--;
-  return {text:build(),cut:kept<lines.length};
-}
-function openChat(number,text){
-  const query=`phone=${number}&text=${encodeURIComponent(text)}`,phone=matchMedia('(pointer:coarse)').matches,app=()=>{location.href=`whatsapp://send?${query}`};
+   واتساب يسمح للصفحة بفتح محادثة رقم معين، ولا يسمح بإرفاق ملف فيها. لذلك تُنسخ صورة الفاتورة وتُفتح المحادثة فارغة للصقها. */
+function openChat(number){
+  const phone=matchMedia('(pointer:coarse)').matches,app=()=>{location.href=`whatsapp://send?phone=${number}`};
   if(!phone&&opt('waDesk')==='app')return app();
-  const page=window.open(phone?`https://wa.me/${number}?text=${encodeURIComponent(text)}`:`https://web.whatsapp.com/send?${query}`,'_blank');
+  const page=window.open(phone?`https://wa.me/${number}`:`https://web.whatsapp.com/send?phone=${number}`,'_blank');
   if(page)try{page.opener=null}catch{}else app();
+}
+// اللصق يأخذ صورة واحدة، فتُجمع صفحات الفاتورة الطويلة تحت بعضها
+async function chatImage(doc,show){
+  const pages=await docImagePages(doc,show);if(pages.length===1)return canvasPng(pages[0]);
+  const height=pages.reduce((sum,page)=>sum+page.height,0),scale=Math.min(1,16000/height),all=document.createElement('canvas'),context=all.getContext('2d');
+  all.width=Math.round(pages[0].width*scale);all.height=Math.floor(height*scale);context.fillStyle='#fff';context.fillRect(0,0,all.width,all.height);
+  let top=0;pages.forEach(page=>{context.drawImage(page,0,top*scale,page.width*scale,page.height*scale);top+=page.height});
+  return canvasPng(all);
 }
 let chatBusy=false;
 async function sendToChat(contactId,doc,show,modal){
@@ -6489,15 +6485,17 @@ async function sendToChat(contactId,doc,show,modal){
   }
   chatBusy=true;
   try{
-    const {text,cut}=chatText(doc,show),images=createDocImages(doc,show);images.catch(()=>{});let copied=false;
-    // النسخ قبل فتح المحادثة، لأن المتصفح لا ينسخ من صفحة في الخلفية. والانتظار محدود حتى لا يُمنع الفتح
+    const image=chatImage(doc,show);image.catch(()=>{});let how;
+    // النسخ قبل فتح المحادثة، لأن المتصفح لا ينسخ من صفحة في الخلفية
     try{
-      const copy=navigator.clipboard.write([new ClipboardItem({'image/png':images.then(blobs=>blobs[0])})]).then(()=>{copied=true});copy.catch(()=>{});
-      await Promise.race([copy,new Promise(resolve=>setTimeout(resolve,3500))]);
-    }catch{}
-    openChat(number,text);
-    notify(`تم فتح محادثة «${contact.name}» والرسالة مكتوبة. اضغط إرسال داخل واتساب.${copied?' الصورة منسوخة، الصقها في المحادثة إذا أردت.':cut?' الأصناف كثيرة، أرسل الصورة أو PDF أيضًا.':''}`);
-  }finally{chatBusy=false}
+      await navigator.clipboard.write([new ClipboardItem({'image/png':image})]);
+      how=matchMedia('(pointer:coarse)').matches?'الصورة منسوخة: اضغط مطولًا في خانة الكتابة، ثم «لصق»، ثم إرسال.':'الصورة منسوخة: اضغط Ctrl+V في المحادثة، ثم إرسال.';
+    }catch{
+      downloadFile(new File([await image],`${doc.title}-${doc.number}.png`,{type:'image/png'}));how='المتصفح لم يسمح بنسخ الصورة فتم تنزيلها. أرفقها في المحادثة.';
+    }
+    openChat(number);notify(`تم فتح محادثة «${contact.name}». ${how}`);
+  }catch(error){notify(`تعذر إنشاء الصورة: ${error.message}`)}
+  finally{chatBusy=false}
 }
 function sendInvoiceChat(){const invoice=openedInvoice();if(invoice)return sendToChat(invoice.customerId,invoiceDoc(invoice),shownBalances(),'invoiceModal')}
 function sendQuoteChat(id){const quote=db.quotes.find(entry=>entry.id===id);if(!quote)return notify('تعذر العثور على الفاتورة');return sendToChat(quote.customerId,quoteDoc(quote),{},'quoteModal')}
@@ -6531,7 +6529,9 @@ function shownBalances(){
 function createInvoicePdf(invoice){return createDocPdf(invoiceDoc(invoice),shownBalances())}
 /* الفاتورة كصورة: نفس صفحات PDF مع حذف الفراغ الذي قبل التذييل */
 function createInvoiceImages(invoice){return createDocImages(invoiceDoc(invoice),shownBalances())}
-async function createDocImages(doc,show={}){
+function canvasPng(canvas){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('المتصفح لم ينشئ الصورة')),'image/png'))}
+async function createDocImages(doc,show={}){return Promise.all((await docImagePages(doc,show)).map(canvasPng))}
+async function docImagePages(doc,show={}){
   const pages=await drawDocPages(doc,show);
   const last=pages[pages.length-1],scale=last.width/1240,cut=Math.round(pages.contentEnd*scale),foot=Math.round(pages.footTop*scale);
   if(cut<foot){
@@ -6542,7 +6542,7 @@ async function createDocImages(doc,show={}){
     context.drawImage(last,0,foot,last.width,footHeight,0,cut,last.width,footHeight);
     pages[pages.length-1]=image;
   }
-  return Promise.all(pages.map(canvas=>new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('المتصفح لم ينشئ الصورة')),'image/png'))));
+  return pages;
 }
 function openedInvoice(){
   const paper=document.getElementById('singleInvoicePaper');
