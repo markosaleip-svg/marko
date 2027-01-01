@@ -138,7 +138,7 @@
       <div class="box-head"><h2>اختيار عميل الفاتورة</h2><div id="selectedCustomerBalance"></div><button type="button" class="btn btn-dark" onclick="pickPaper(true)">تصوير فاتورة ورق</button></div>
       <div class="field" style="max-width:420px">
         <label>العميل المسؤول عن الفاتورة</label>
-        <select id="invoiceCustomer" onchange="updateSelectedCustomer();document.querySelectorAll('.list-toggle').forEach(b=>toggleList(b,false))"></select>
+        <select id="invoiceCustomer" onchange="invoiceWhoPick=null;updateSelectedCustomer();document.querySelectorAll('.list-toggle').forEach(b=>toggleList(b,false))"></select>
       </div>
       <div id="returnBalanceInfo" style="display:none;margin-top:14px" aria-live="polite"></div>
     </div>
@@ -174,7 +174,7 @@
       <div class="field" style="margin-top:14px"><label for="invoiceNote">ملاحظات (تظهر في الفاتورة)</label><textarea id="invoiceNote" rows="2" maxlength="500" placeholder="اختياري"></textarea></div>
       <div id="invoiceTotals" class="sum-panel" aria-live="polite"></div>
     </div>
-    <div class="box"><div class="box-head"><h2>الفواتير</h2><button type="button" class="btn btn-primary list-toggle" data-target="invoicesBody" data-word="الفواتير" aria-expanded="false" onclick="toggleList(this)"></button><button class="btn btn-dark btn-sm" onclick="printSection('invoicesTable')">طباعة</button></div><div id="invoicesBody" style="display:none"><div class="search-row" style="max-width:100%;margin-bottom:12px"><input id="invoiceSearch" type="search" placeholder="ابحث برقم الفاتورة أو العميل أو الصنف..." oninput="renderInvoices()"></div><div id="invoicesTable" class="table-wrap"></div></div></div>
+    <div class="box"><div class="box-head"><h2>الفواتير</h2><button type="button" class="btn btn-primary list-toggle" data-target="invoicesBody" data-word="الفواتير" aria-expanded="false" onclick="toggleList(this)"></button><button class="btn btn-dark btn-sm" onclick="printSection('invoicesTable')">طباعة</button></div><div id="invoicesBody" style="display:none"><div class="filter-bar" style="margin-bottom:12px"><div class="field" style="width:260px"><label for="invoiceWho">العميل</label><select id="invoiceWho" onchange="invoiceWhoPick=Number(this.value||0);renderInvoices();labelListButtons()"></select></div><div class="field" style="flex:1;min-width:200px"><label for="invoiceSearch">بحث</label><input id="invoiceSearch" type="search" placeholder="رقم الفاتورة أو الصنف أو التاريخ..." oninput="renderInvoices()"></div></div><div id="invoicesTable" class="table-wrap"></div></div></div>
     <div class="box" id="papersBox">
       <div class="box-head"><h2>الفواتير المكتوبة على الورق</h2><button type="button" class="btn btn-primary" onclick="pickPaper(true)">تصوير فاتورة</button><button type="button" class="btn btn-dark" onclick="pickPaper(false)">اختيار صورة محفوظة</button></div>
       <p style="margin:0 0 12px;color:var(--muted)">مربوطة بالعميل وتظهر في كشف حسابه. للرجوع إليها فقط، ولا تغيّر المخزون أو الرصيد.</p>
@@ -570,7 +570,7 @@
     </div>
     <div class="box">
       <div class="box-head"><h2 id="yearTitle"></h2></div>
-      <div class="filter-bar"><div class="field" style="width:220px"><label for="yearView">المعروض</label><select id="yearView" onchange="renderYears()"><option value="full">تقرير السنة</option><option value="sales">المبيعات والأرباح</option><option value="invoices">الفواتير والمرتجعات</option><option value="purchases">فواتير الشراء</option><option value="payments">التحصيلات والسندات</option><option value="expenses">المصروفات</option></select></div><div class="field" id="yearSearchField" style="flex:1;min-width:200px"><label for="yearSearch">بحث في السنة</label><input id="yearSearch" type="search" placeholder="الرقم أو الاسم أو الصنف أو التاريخ..." oninput="renderYears()"></div></div>
+      <div class="filter-bar"><div class="field" style="width:220px"><label for="yearView">المعروض</label><select id="yearView" onchange="yearField('yearWho').value='';renderYears()"><option value="full">تقرير السنة</option><option value="sales">المبيعات والأرباح</option><option value="invoices">الفواتير والمرتجعات</option><option value="purchases">فواتير الشراء</option><option value="payments">التحصيلات والسندات</option><option value="expenses">المصروفات</option></select></div><div class="field" id="yearWhoField" style="width:220px"><label for="yearWho" id="yearWhoLabel">العميل</label><select id="yearWho" onchange="renderYears()"></select></div><div class="field" id="yearSearchField" style="flex:1;min-width:200px"><label for="yearSearch">بحث في السنة</label><input id="yearSearch" type="search" placeholder="الرقم أو الاسم أو الصنف أو التاريخ..." oninput="renderYears()"></div></div>
       <div class="modal-actions" style="justify-content:flex-start"><button type="button" class="btn btn-primary" onclick="printYear(false)">طباعة أو حفظ PDF</button><button type="button" class="btn btn-dark" id="yearMono" onclick="printYear(true)">طباعة أبيض وأسود</button><button type="button" class="btn btn-dark" onclick="exportYear()">تصدير السنة Excel</button></div>
     </div>
     <div id="yearBody"></div>
@@ -3305,23 +3305,36 @@ function yearPayments(year){
   return [...yearRecords(db.collections,year).map(c=>({...c,who:contactName(c.customerId),kind:'تحصيل',ref:'collection'})),...yearRecords(db.vouchers,year).map(v=>({...v,who:contactName(v.contactId),kind:v.opening?'رصيد سابق':v.type==='receipt'?'سند قبض':'سند صرف',ref:v.opening?'':'voucher'}))].sort((a,b)=>entryDateKey(b).localeCompare(entryDateKey(a))||(b.createdAt||'').localeCompare(a.createdAt||''));
 }
 let yearShown='';
-function openYear(year,view='full'){yearShown=String(year);document.getElementById('yearView').value=view;document.getElementById('yearSearch').value='';renderYears();document.getElementById('yearTitle').scrollIntoView({block:'center'})}
-function goYears(view){
-  goPage('years');if(!document.getElementById('years').classList.contains('active')){pageWanted=()=>goYears(view);return}
-  openYear(ledgerYears().find(year=>year<thisYear())||thisYear(),view);
+// اختيار عميل أو مورد واحد داخل السنة. القائمة فيها من له حركة في هذه السنة فقط
+const YEAR_WHO={invoices:['العميل','كل العملاء',i=>i.customerId],purchases:['المورد','كل الموردين',p=>p.supplierId],payments:['العميل أو المورد','الكل',p=>p.customerId||p.contactId]},yearField=id=>document.getElementById(id);
+function whoOptions(all,ids,chosen){
+  const counts=new Map();ids.forEach(id=>counts.set(Number(id),(counts.get(Number(id))||0)+1));if(chosen&&!counts.has(chosen))counts.set(chosen,0);
+  return `<option value="">${all}</option>`+[...counts].map(([id,count])=>({id,count,name:contactName(id)})).sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(({id,count,name})=>`<option value="${id}">${escapeHtml(name)} (${count})</option>`).join('');
+}
+function fillYearWho(view){
+  const who=YEAR_WHO[view],select=yearField('yearWho'),chosen=Number(select.value||0);yearField('yearWhoField').style.display=who?'':'none';if(!who)return;
+  yearField('yearWhoLabel').textContent=who[0];
+  select.innerHTML=whoOptions(who[1],(view==='payments'?yearPayments(yearShown):yearRecords(db[view],yearShown)).map(who[2]),chosen);select.value=chosen||'';
+}
+function yearOne(view,list){const id=Number(yearField('yearWho').value||0);return id?list.filter(record=>Number(YEAR_WHO[view][2](record))===id):list}
+function openYear(year,view='full',who=0){yearShown=String(year);yearField('yearWho').innerHTML=who?`<option value="${who}"></option>`:'';yearField('yearWho').value=who||'';document.getElementById('yearView').value=view;document.getElementById('yearSearch').value='';renderYears();document.getElementById('yearTitle').scrollIntoView({block:'center'})}
+function goYears(view,who=0){
+  goPage('years');if(!document.getElementById('years').classList.contains('active')){pageWanted=()=>goYears(view,who);return}
+  const olds=ledgerYears().filter(year=>year<thisYear());
+  openYear(who&&olds.find(year=>yearRecords(db[view],year).some(record=>Number(YEAR_WHO[view][2](record))===who))||olds[0]||thisYear(),view,who);
 }
 // سطر تحت القائمة يوضح أن الباقي في صفحة السنوات
-function yearTail(id,rows,old,word,view){
+function yearTail(id,rows,old,word,view,who=0){
   if(!old)return;const box=document.getElementById(id);
   if(!rows)box.innerHTML=`<div class="empty">لا توجد ${word} في سنة ${thisYear()} بعد</div>`;
-  box.insertAdjacentHTML('beforeend',`<div class="no-print" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:12px"><span class="hint">${word} السنوات السابقة: ${old}</span><button type="button" class="btn btn-dark btn-sm" onclick="goYears('${view}')">عرضها في السنوات</button></div>`);
+  box.insertAdjacentHTML('beforeend',`<div class="no-print" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:12px"><span class="hint">${word} السنوات السابقة: ${old}</span><button type="button" class="btn btn-dark btn-sm" onclick="goYears('${view}'${who?`,${who}`:''})">عرضها في السنوات</button></div>`);
 }
 function yearRows(view,year){
   const e=escapeHtml,query=normalizeSearch(document.getElementById('yearSearch').value),has=parts=>normalizeSearch(parts.join(' ')).includes(query),byDate=(a,b)=>entryDateKey(b).localeCompare(entryDateKey(a))||b.id-a.id;
   const button=run=>`<td class="actions no-print"><button type="button" class="btn btn-primary btn-sm" onclick="${run}">عرض</button></td>`;
-  if(view==='invoices'){const list=yearRecords(db.invoices,year).filter(i=>has([i.id,docDate(i),contactName(i.customerId),invoiceSearchText(i),i.note||''])).sort(byDate);return {name:'الفواتير والمرتجعات',list,total:sumOf(list,'total'),heads:['رقم','التاريخ','العميل','النوع','الدفع','الإجمالي'],row:i=>`<td>${i.id}</td><td>${docDate(i)}</td><td>${e(contactName(i.customerId))}</td><td>${i.type==='sale'?'بيع':'مرتجع'}</td><td>${paymentBadge(i)}</td><td class="num">${money(i.total)}</td>${button(`openInvoiceModal(${i.id})`)}`}}
-  if(view==='purchases'){const list=yearRecords(db.purchases,year).filter(p=>has([p.id,p.supplierRef||'',docDate(p),contactName(p.supplierId),invoiceSearchText(p)])).sort(byDate);return {name:'فواتير الشراء',list,total:sumOf(list,'total'),heads:['رقم','التاريخ','المورد','المدفوع عند الشراء','الإجمالي'],row:p=>`<td>${p.id}</td><td>${docDate(p)}</td><td>${e(contactName(p.supplierId))}</td><td class="num">${money(p.paid)}</td><td class="num">${money(p.total)}</td>${button(`openPurchaseModal(${p.id})`)}`}}
-  if(view==='payments'){const list=yearPayments(year).filter(p=>has([p.id,docDate(p),p.who,p.kind,p.note||'',p.amount]));return {name:'التحصيلات والسندات',list,total:null,heads:['التاريخ','الطرف','النوع','البيان','المبلغ'],row:p=>`<td>${docDate(p)}</td><td>${e(p.who)}</td><td>${p.kind}</td><td>${e(p.note||'-')}</td><td class="num">${money(p.amount)}</td>${p.ref?button(`openReceipt('${p.ref}',${p.id})`):'<td class="no-print"></td>'}`}}
+  if(view==='invoices'){const list=yearOne(view,yearRecords(db.invoices,year)).filter(i=>has([i.id,docDate(i),contactName(i.customerId),invoiceSearchText(i),i.note||''])).sort(byDate);return {name:'الفواتير والمرتجعات',list,total:sumOf(list,'total'),heads:['رقم','التاريخ','العميل','النوع','الدفع','الإجمالي'],row:i=>`<td>${i.id}</td><td>${docDate(i)}</td><td>${e(contactName(i.customerId))}</td><td>${i.type==='sale'?'بيع':'مرتجع'}</td><td>${paymentBadge(i)}</td><td class="num">${money(i.total)}</td>${button(`openInvoiceModal(${i.id})`)}`}}
+  if(view==='purchases'){const list=yearOne(view,yearRecords(db.purchases,year)).filter(p=>has([p.id,p.supplierRef||'',docDate(p),contactName(p.supplierId),invoiceSearchText(p)])).sort(byDate);return {name:'فواتير الشراء',list,total:sumOf(list,'total'),heads:['رقم','التاريخ','المورد','المدفوع عند الشراء','الإجمالي'],row:p=>`<td>${p.id}</td><td>${docDate(p)}</td><td>${e(contactName(p.supplierId))}</td><td class="num">${money(p.paid)}</td><td class="num">${money(p.total)}</td>${button(`openPurchaseModal(${p.id})`)}`}}
+  if(view==='payments'){const list=yearOne(view,yearPayments(year)).filter(p=>has([p.id,docDate(p),p.who,p.kind,p.note||'',p.amount]));return {name:'التحصيلات والسندات',list,total:null,heads:['التاريخ','الطرف','النوع','البيان','المبلغ'],row:p=>`<td>${docDate(p)}</td><td>${e(p.who)}</td><td>${p.kind}</td><td>${e(p.note||'-')}</td><td class="num">${money(p.amount)}</td>${p.ref?button(`openReceipt('${p.ref}',${p.id})`):'<td class="no-print"></td>'}`}}
   const list=yearRecords(db.expenses,year).filter(x=>has([docDate(x),x.category,x.note||'',x.amount])).sort(byDate);
   return {name:'المصروفات',list,total:sumOf(list,'amount'),heads:['التاريخ','البند','البيان','المبلغ'],row:x=>`<td>${docDate(x)}</td><td>${e(x.category)}</td><td>${e(x.note||'-')}</td><td class="num">${money(x.amount)}</td><td class="no-print"></td>`};
 }
@@ -3338,14 +3351,14 @@ function renderYears(){
   document.getElementById('yearTitle').textContent=`سنة ${yearShown}`;
   const view=document.getElementById('yearView').value,report=['full','sales'].includes(view),{from,to}=yearRange(yearShown);
   document.getElementById('yearSearchField').style.display=report?'none':'';document.getElementById('yearMono').style.display=report?'':'none';
-  const data=report?null:yearRows(view,yearShown);
+  fillYearWho(view);const data=report?null:yearRows(view,yearShown);
   document.getElementById('yearBody').innerHTML=report?`<div class="print-area"><div class="report-paper">${reportHtml(view,from,to,30)}</div></div>`:`<div class="box">${yearTable(data,yearAll?Infinity:200)}</div>`;
   if(data&&!yearAll)moreRows('yearBody',data.list.length,'showAllYear()','أحدث');
 }
 function printYear(mono){
   const view=document.getElementById('yearView').value;
   if(['full','sales'].includes(view))return printReport(mono,view,yearRange(yearShown));
-  const data=yearRows(view,yearShown);printSheet(`${data.name}، سنة ${yearShown}`,'',yearTable(data));
+  const data=yearRows(view,yearShown),who=YEAR_WHO[view]&&Number(yearField('yearWho').value||0);printSheet(`${data.name}، سنة ${yearShown}`,who?contactName(who):'',yearTable(data));
 }
 function exportYear(){exportReportExcel(yearShown)}
 function setStatementYear(year){
@@ -3631,9 +3644,13 @@ function moreRows(id,count,run,word='أول'){
 }
 let invoicesAll=false;
 function showAllInvoices(){invoicesAll=true;renderInvoices();invoicesAll=false}
+// القائمة تتبع عميل الفاتورة الجديدة حتى يُختار فيها عميل آخر، و0 يعني كل العملاء
+var invoiceWhoPick=null;
+function invoiceListWho(){return invoiceWhoPick??Number(document.getElementById('invoiceCustomer')?.value||0)}
 function renderInvoices(){
   const query=(document.getElementById('invoiceSearch')?.value||'').trim().toLocaleLowerCase();
-  const customerId=Number(document.getElementById('invoiceCustomer')?.value||0);
+  const customerId=invoiceListWho(),whoList=document.getElementById('invoiceWho');
+  whoList.innerHTML=whoOptions('كل العملاء',db.invoices.map(i=>i.customerId),customerId);whoList.value=customerId||'';
   const invoices=[...db.invoices].reverse().filter(invoice=>{
     if(!query&&!inThisYear(invoice))return false;
     if(customerId&&Number(invoice.customerId)!==customerId)return false;
@@ -3643,12 +3660,12 @@ function renderInvoices(){
   });
   document.getElementById('invoicesTable').innerHTML=invoices.length?`<table><thead><tr><th>رقم</th><th>التاريخ</th><th>العميل</th><th>الأصناف</th><th>الكمية</th><th>الإجمالي</th><th>الدفع</th><th>النوع</th><th>إجراءات</th></tr></thead><tbody>${(invoicesAll?invoices:invoices.slice(0,200)).map(i=>`<tr><td>${i.id}</td><td>${escapeHtml(docDate(i))}</td><td>${escapeHtml(contactName(i.customerId))}</td><td>${invoiceItemNamesHtml(i)}</td><td>${invoiceQuantity(i)}</td><td>${money(i.total)}</td><td>${paymentBadge(i)}</td><td>${i.type==='sale'?'بيع':'مرتجع'}</td><td class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${i.id})">عرض</button></td></tr>`).join('')}</tbody></table>`:db.invoices.length?`<div class="empty">${customerId?'لا توجد فواتير مطابقة لهذا العميل':'لا توجد فواتير مطابقة للبحث'}</div>`:'<div class="empty">لا توجد فواتير بعد</div>';
   if(!invoicesAll)moreRows('invoicesTable',invoices.length,'showAllInvoices()','أحدث');
-  if(!query)yearTail('invoicesTable',invoices.length,db.invoices.filter(i=>(!customerId||Number(i.customerId)===customerId)&&!inThisYear(i)).length,'فواتير','invoices');
+  if(!query)yearTail('invoicesTable',invoices.length,db.invoices.filter(i=>(!customerId||Number(i.customerId)===customerId)&&!inThisYear(i)).length,'فواتير','invoices',customerId);
 }
 function labelListButtons(){
-  const id=Number(document.getElementById('invoiceCustomer').value||0);
+  const formId=Number(document.getElementById('invoiceCustomer').value||0);
   document.querySelectorAll('.list-toggle').forEach(button=>{
-    const open=button.getAttribute('aria-expanded')==='true';
+    const id=button.dataset.target==='invoicesBody'?invoiceListWho():formId,open=button.getAttribute('aria-expanded')==='true';
     button.textContent=`${open?'إخفاء':'عرض'} ${button.dataset.word}${id?' — '+contactName(id):''}`;
   });
 }
@@ -3670,7 +3687,7 @@ function renderReturns(){
   document.getElementById('returnsTable').innerHTML=list.length?`<table><thead><tr><th>رقم المرتجع</th><th>العميل</th><th>الفاتورة الأصلية</th><th>الأصناف</th><th>الكمية</th><th>الحالة</th><th>الدفع</th><th>القيمة</th><th class="no-print">إجراءات</th></tr></thead><tbody>${list.map(i=>`<tr><td class="num"><strong>${i.id}</strong><span class="date">${escapeHtml(docDate(i))}</span></td><td>${escapeHtml(contactName(i.customerId))}</td><td>${i.returnSourceInvoiceId?`رقم ${i.returnSourceInvoiceId}`:'-'}</td><td>${invoiceItemNamesHtml(i)}</td><td>${invoiceQuantity(i)}</td><td><span class="badge ${returnRestocks(i)?'good':'damaged'}">${returnRestocks(i)?'سليم':'هالك'}</span></td><td>${i.payment==='cash'?'نقدي':'آجل'}</td><td class="num"><strong>${money(Math.abs(i.total))}</strong></td><td class="no-print"><div class="actions"><button class="btn btn-primary btn-sm" onclick="openInvoiceModal(${i.id})">عرض</button></div></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${all.length?'لا توجد مرتجعات مطابقة للبحث':'لا توجد مرتجعات بعد. اختر «مرتجع» من نوع الحركة لتسجيل أول مرتجع.'}</div>`;
   returnsTail(list.length,all,query);
 }
-function returnsTail(rows,all,query){if(!query)yearTail('returnsTable',rows,all.filter(i=>!inThisYear(i)).length,'مرتجعات','invoices')}
+function returnsTail(rows,all,query){if(!query)yearTail('returnsTable',rows,all.filter(i=>!inThisYear(i)).length,'مرتجعات','invoices',Number(document.getElementById('invoiceCustomer').value||0))}
 function printReturns(){
   const text=id=>document.getElementById(id).textContent;
   printSheet('قائمة المرتجعات',`عدد المرتجعات: ${text('retCount')}، الإجمالي: ${text('retTotal')}، الهالك: ${text('retDamaged')}`,document.getElementById('returnsTable').innerHTML);
