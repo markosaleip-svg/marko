@@ -68,6 +68,7 @@
 .dash-title{font-size:1.02rem;margin:4px 0 10px;color:var(--primary)}.fold-body:not(.open){display:none}.fold{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;padding:10px 16px;border:1px solid var(--border);border-radius:var(--radius);background:#fff;color:inherit;font:inherit;text-align:right;cursor:pointer}.fold:hover{border-color:#9db4d6}.fold small{white-space:nowrap;font-weight:400;color:var(--muted)}.fold small::after{content:"";display:inline-block;width:7px;height:7px;margin-inline-start:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}.fold[aria-expanded=true] small::after{transform:translateY(1px) rotate(225deg)}.box .fold{min-height:44px;margin:-6px 0;padding:0;border:0;background:none;font-weight:inherit}.box h2:has(>.fold[aria-expanded=false]){margin-bottom:0}#topItemsBody>.btn{margin-top:14px}button.stat{display:flex;flex-direction:column;align-items:flex-start;text-align:right;color:var(--text);position:relative}button.stat strong{display:block}button.stat:hover,.section-grid button:hover{border-color:#9db4d6;box-shadow:0 3px 12px #0f1a3014}.delta{position:absolute;top:14px;left:14px;font-style:normal;font-size:.76rem;font-weight:600;border-radius:12px;padding:2px 8px;direction:ltr}.delta[hidden]{display:none}.delta.up{background:#dff3e8;color:#0f5c38}.delta.down{background:#fbe4e4;color:#8f1c1c}
 .dash-alerts{padding:16px 20px}.dash-alerts h2{margin-bottom:6px}#dashAlerts{list-style:none;margin:0;padding:0}#dashAlerts li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #e8ecf2}#dashAlerts li:last-child{border-bottom:0;padding-bottom:0}#dashAlerts li::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--success)}#dashAlerts li.warn::before{background:#d08a1d}#dashAlerts li.bad::before{background:var(--danger)}#dashAlerts span{flex:1;min-width:0}
 .top-items{list-style:none;margin:0;padding:0}.top-items li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:8px 0}.top-items i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--accent-soft)}.top-items b{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.count-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.count-tabs button{font:inherit;font-size:.85rem;border:1px solid var(--border);background:#fff;border-radius:999px;padding:7px 14px;cursor:pointer}.count-tabs button[aria-pressed=true]{background:var(--nav);border-color:var(--nav);color:#fff}.count-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--border)}.count-info{flex:1;min-width:0;overflow-wrap:anywhere}.count-info strong,.count-info small{display:block}.count-info small{color:var(--muted)}.count-row label{display:flex;flex-direction:column;gap:3px;font-size:.75rem;color:var(--muted)}.count-row input{width:92px;text-align:center;font-weight:600}.count-state{width:112px;text-align:center}.count-old{border-bottom:1px solid var(--border);padding:10px 0}.count-old summary{cursor:pointer;overflow-wrap:anywhere}.count-old .actions{margin-top:10px}.audit-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.audit-figures div{background:#f6f8fb;border-radius:8px;padding:11px 14px}.audit-figures small,.audit-figures strong{display:block}.audit-figures small{color:var(--muted)}.audit-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}.audit-row:last-child{border-bottom:0}.audit-row>div:first-child{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.audit-row small{display:block;color:var(--muted)}@media(max-width:520px){.count-row{flex-wrap:wrap}.count-info{flex:1 0 100%}.count-row label{flex-direction:row;align-items:center;gap:8px;flex:1}.count-state{width:auto}}
 .sys-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}.sys-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;display:flex;flex-direction:column;gap:4px}.sys-card h3{margin:0;font-size:.83rem;font-weight:400;color:var(--muted)}.sys-card small{color:var(--muted);overflow-wrap:anywhere}.sys-card>div{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:10px}.sys-state{margin:0;font-weight:700;overflow-wrap:anywhere}.sys-state.ok::before,.sys-state.warn::before,.sys-state.bad::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:7px;background:var(--success)}.sys-state.warn::before{background:#d08a1d}.sys-state.bad::before{background:var(--danger)}
 .section-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.section-grid button{display:flex;align-items:center;gap:12px;text-align:right;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:13px 14px;color:var(--text)}.section-grid svg{flex:none;width:40px;height:40px;padding:9px;border-radius:10px;background:var(--accent-soft);color:var(--accent);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.section-grid span{min-width:0}.section-grid strong{display:block;font-size:.92rem}.section-grid small{color:var(--muted)}
 @media(max-width:1200px){.sys-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){.sys-grid{grid-template-columns:minmax(0,1fr)}.section-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.section-grid button{flex-direction:column;align-items:flex-start;gap:8px;padding:12px}.delta{position:static;display:inline-block;margin-top:4px}}
@@ -97,11 +98,13 @@
   <button class="nav-btn" data-page="cash" onclick="openPage('cash',this)">الخزنة اليومية</button>
   <button class="nav-btn" data-page="statement" onclick="openPage('statement',this)">كشف حساب</button>
   <button class="nav-btn" data-page="inventory" onclick="openPage('inventory',this)">المخزون والأصناف</button>
+  <button class="nav-btn" data-page="stocktake" onclick="openPage('stocktake',this)">جرد المخزن</button>
   <button class="nav-btn" data-page="movement" onclick="openPage('movement',this)">حركة الأصناف</button>
   <button class="nav-btn" data-page="barcode" onclick="openPage('barcode',this)">الباركود والملصقات</button>
   <button class="nav-btn" data-page="contacts" onclick="openPage('contacts',this)">العملاء والموردون</button>
   <button class="nav-btn" data-page="reports" onclick="openPage('reports',this)">التقارير</button>
   <button class="nav-btn" data-page="years" onclick="openPage('years',this)">السنوات</button>
+  <button class="nav-btn" data-page="audit" onclick="openPage('audit',this)">فحص الحسابات</button>
   <button class="nav-btn" data-page="admin" onclick="openPage('admin',this)">الضبط</button>
 </nav>
 <main>
@@ -504,6 +507,19 @@
     <div class="box"><h2>الأصناف</h2><div class="search-row" style="max-width:100%;margin-bottom:12px"><input id="inventorySearch" type="search" placeholder="ابحث باسم الصنف أو رقم القطعة أو الموديل أو الباركود..." oninput="renderItems()"><button type="button" class="btn btn-dark" onclick="openCamera(cameraToInventory,SEARCH_WORDS)">الكاميرا</button></div><div id="itemsTable" class="table-wrap"></div></div>
   </section>
 
+  <section id="stocktake" class="page">
+    <div class="box">
+      <div class="box-head"><h2>عد البضاعة</h2><button type="button" class="btn btn-dark btn-sm" onclick="printCountSheet()">طباعة ورقة العد</button></div>
+      <p class="hint" style="margin:0 0 14px">اكتب العدد الموجود فعلًا على الرف أمام كل صنف. العد يُحفظ وحده، ويمكنك تكملته في يوم آخر أو من جهاز آخر. البيع أثناء العد لا يفسده. كميات المخزن لا تتغير إلا بعد الاعتماد.</p>
+      <div class="search-row" style="max-width:100%;margin-bottom:10px"><input id="countSearch" type="search" autocomplete="off" aria-label="البحث عن صنف لعده" placeholder="ابحث بالاسم أو الرقم أو الموديل، أو اقرأ الباركود" oninput="countLimit=40;renderStocktake()"><button type="button" class="btn btn-dark" onclick="openCamera(cameraToCount,COUNT_WORDS)">الكاميرا</button></div>
+      <div class="count-tabs" id="countTabs" role="group" aria-label="الأصناف المعروضة"><button type="button" data-count-tab="all"></button><button type="button" data-count-tab="left"></button><button type="button" data-count-tab="done"></button><button type="button" data-count-tab="diff"></button></div>
+      <div id="countList"></div>
+      <div id="countTotals" aria-live="polite"></div>
+      <div class="grid" id="countSaveBox" style="margin-top:14px"><div class="field"><label for="countNote">ملاحظة (اختياري)</label><input id="countNote" type="text" maxlength="200"></div><div class="actions"><button type="button" class="btn btn-success" onclick="saveCount()">اعتماد الجرد</button><button type="button" class="btn btn-danger" onclick="clearCount()">إلغاء العد</button></div></div>
+    </div>
+    <div class="box"><h2>الجرد السابق</h2><div id="countHistory"></div></div>
+  </section>
+
   <section id="barcode" class="page">
     <div class="box">
       <h2>قراءة الباركود</h2>
@@ -575,6 +591,17 @@
       <div class="modal-actions" style="justify-content:flex-start"><button type="button" class="btn btn-primary" onclick="printYear(false)">طباعة أو حفظ PDF</button><button type="button" class="btn btn-dark" id="yearMono" onclick="printYear(true)">طباعة أبيض وأسود</button><button type="button" class="btn btn-dark" onclick="exportYear()">تصدير السنة Excel</button></div>
     </div>
     <div id="yearBody"></div>
+  </section>
+
+  <section id="audit" class="page">
+    <div class="box">
+      <div class="box-head"><h2>نتيجة الفحص</h2><button type="button" class="btn btn-dark btn-sm" onclick="renderAudit();notify('تم الفحص من جديد')">فحص الآن</button><button type="button" class="btn btn-dark btn-sm" onclick="printAudit()">طباعة</button></div>
+      <div id="auditResult" aria-live="polite"></div>
+      <p class="hint" style="margin:12px 0 0">الفحص يقرأ البيانات ولا يغيّر فيها شيئًا. هو يكتشف الأخطاء الحسابية والتكرار، ولا يعرف عملية لم تُسجل أصلًا، لذلك قارن الأرقام التالية بدفترك.</p>
+    </div>
+    <div class="box"><h2>أرقام للمطابقة مع دفترك</h2><div id="auditFigures" class="audit-figures"></div></div>
+    <div class="box"><h2>حماية البيانات</h2><div id="auditSafety"></div></div>
+    <div id="auditGroups"></div>
   </section>
 
   <section id="admin" class="page">
@@ -1115,7 +1142,7 @@ function load(){
   data.items=(data.items||[]).map(item=>({...item,itemNumber:item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`,code:!item.code||item.code===legacyBarcodeForItemId(item.id)?barcodeForItemId(item.id):item.code}));
   return completeDb(data);
 }
-function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
+function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash','counts','countDraft','auditOk'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
 function save(){
   try{vault.setItem(DB,JSON.stringify(db))}
   catch(error){notify('تعذر حفظ البيانات: مساحة التخزين في المتصفح ممتلئة أو غير متاحة. صدّر نسخة Excel الآن قبل إغلاق الصفحة.')}
@@ -1230,6 +1257,7 @@ function exportExcelData(){
     expensesSheet(db.expenses),
     cashDaysSheet(),
     cashMovesSheet(),
+    ...(db.counts.length?[countsSheet(db.counts)]:[]),
     databaseSheet()
   ],`الدولية-نسخة-بيانات-${localDateKey()}.xls`);
   closeExcelModal();
@@ -2108,7 +2136,7 @@ function mergeFields(base,local,remote,addQty){
 }
 const recordKey=record=>record.id??record.dateKey;
 // سلة المحذوفات: القوائم التي تنتقل إليها، وما فيها أصناف منها
-const TRASH_KINDS=['items','contacts','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','imports','papers'],TRASH_BILLS=['invoices','purchases','quotes'];
+const TRASH_KINDS=['items','contacts','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','imports','papers','counts'],TRASH_BILLS=['invoices','purchases','quotes'];
 const TRASH_NOTE='\n\nسينتقل إلى «سلة المحذوفات» في صفحة الضبط، ويمكنك إرجاعه منها.',TRASH_DONE='تم الحذف. تجده في «سلة المحذوفات» في صفحة الضبط';
 function mergeData(base,local,remote){
   base=completeDb(structuredClone(base));local=completeDb(structuredClone(local));remote=completeDb(structuredClone(remote));
@@ -2117,7 +2145,7 @@ function mergeData(base,local,remote){
   // سجلات جديدة على الجهازين أخذت نفس الرقم: يُعاد ترقيم سجل هذا الجهاز وتُعدَّل كل الإشارات إليه
   ['contacts','items','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','transit','imports'].forEach(name=>{
     const map=maps[name]=new Map(),before=index(base[name]),there=index(remote[name]),mine=local[name]||[];
-    const used=name==='items'?[base,local,remote].flatMap(data=>[...data.invoices,...data.purchases,...data.quotes,...data.trash.filter(entry=>TRASH_BILLS.includes(entry.kind)).map(entry=>entry.record)].flatMap(invoiceLines).map(line=>Number(line.itemId||0))):[];
+    const used=name==='items'?[base,local,remote].flatMap(data=>[...data.invoices,...data.purchases,...data.quotes,...data.counts,...data.trash.filter(entry=>TRASH_BILLS.includes(entry.kind)).map(entry=>entry.record)].flatMap(invoiceLines).map(line=>Number(line.itemId||0))):[];
     let free=[...(base[name]||[]),...mine,...(remote[name]||[]),...[base,local,remote].flatMap(data=>data.trash.filter(entry=>entry.kind===name).map(entry=>entry.record))].reduce((max,record)=>Math.max(max,Number(record.id)||0),used.reduce((max,id)=>Math.max(max,id),0))+1;
     const fresh=(remote[name]||[]).filter(record=>!before.has(record.id));
     mine.forEach(record=>{
@@ -2130,7 +2158,7 @@ function mergeData(base,local,remote){
   const moved=(name,id)=>maps[name].get(id)??maps[name].get(Number(id))??id;
   const refs={customerId:'contacts',supplierId:'contacts',contactId:'contacts',itemId:'items',returnSourceInvoiceId:'invoices',sourceInvoiceId:'invoices',postedInvoiceId:'invoices',orderId:'orders',transitId:'transit',importId:'imports'};
   const fix=record=>{Object.keys(refs).forEach(key=>{if(record[key])record[key]=moved(refs[key],record[key])});[record.items,record.transit,record.orders].filter(Array.isArray).forEach(list=>list.forEach(fix))};
-  ['invoices','purchases','vouchers','collections','papers','quotes','orders','transit','imports'].forEach(name=>(local[name]||[]).forEach(fix));
+  ['invoices','purchases','vouchers','collections','papers','quotes','orders','transit','imports','counts','countDraft'].forEach(name=>(local[name]||[]).forEach(fix));
   local.trash.forEach(entry=>{fix(entry.record);fix(entry);(entry.stock||[]).forEach(fix)});
   Object.entries(maps).forEach(([name,map])=>{
     local[name]=(local[name]||[]).filter(record=>!record.twin);
@@ -2174,15 +2202,18 @@ function mergeData(base,local,remote){
     if(id&&!known.has(id)&&old.has(id)){known.set(id,old.get(id));out.contacts.push(old.get(id))}
   }));
   // فاتورة حُذفت على الجهازين: كل جهاز ألغى أثرها على المخزون، فيُحسب مرة واحدة
-  const stockEffect=(record,name)=>name==='purchases'?1:record.type==='sale'?-1:returnRestocks(record)?1:0;
+  const stockEffect=(record,name)=>name==='purchases'||name==='counts'?1:record.type==='sale'?-1:returnRestocks(record)?1:0;
   const undoStock=(entry,sign)=>(entry.stock||[]).forEach(move=>{const item=out.items.find(other=>other.id===Number(move.itemId));if(item)item.qty=round2(Number(item.qty||0)+sign*Number(move.qty||0))});
   const shift=(record,sign)=>record.historicalImport||invoiceLines(record).forEach(line=>{const item=out.items.find(entry=>entry.id===Number(line.itemId));if(item)item.qty=round2(Number(item.qty||0)+sign*Number(line.qty||0))});
-  ['invoices','purchases'].forEach(name=>{
+  ['invoices','purchases','counts'].forEach(name=>{
     const mine=index(local[name]),there=index(remote[name]);
     base[name].forEach(record=>{if(!mine.has(record.id)&&!there.has(record.id))shift(record,stockEffect(record,name))});
     // رجعت من سلة المحذوفات على الجهازين: أثرها على المخزون مرة واحدة
     base.trash.filter(entry=>entry.kind===name&&mine.has(entry.record.id)&&there.has(entry.record.id)&&!out.trash.some(other=>other.id===entry.id)).forEach(entry=>undoStock(entry,1));
   });
+  // نفس الجرد اعتُمد على الجهازين: يبقى أثر واحد منهما
+  const countsOld=index(base.counts),countsThere=index(remote.counts);
+  local.counts.forEach(record=>{const other=countsThere.get(record.id);if(!other||countsOld.has(record.id))return;const kept=out.counts.find(entry=>entry.id===record.id);undoStock({stock:(kept===record?other:record).items},-1)});
   // حُذفت على جهاز وعُدّلت على الآخر: تبقى، ويُلغى أثر الحذف
   out.trash.filter(entry=>trashAlive(out,entry)&&!base.trash.some(other=>other.id===entry.id)).forEach(entry=>{undoStock(entry,-1);(entry.transit||[]).forEach(part=>{if([...local.transit,...remote.transit].some(other=>other.id===part.id)&&!out.transit.some(other=>other.id===part.id))out.transit.push(part)})});
   // مرتجع جديد على فاتورة حُذفت من الجهاز الآخر: ترجع الفاتورة وأثرها على المخزون
@@ -2202,7 +2233,7 @@ function mergeData(base,local,remote){
    مفتاح الويب التالي معرّف للمشروع وليس سرًا. الحماية من قواعد قاعدة البيانات: لا يقرأ ولا يكتب إلا حساب المالك.
    كل سجل يُحفظ وحده، ورقم النسخة rev يزيد واحدًا مع كل إرسال، والقاعدة ترفض الإرسال المبني على نسخة قديمة. */
 const SERVER={key:'AIzaSyAVPORgCYj8YRZrGYp3QSWohqizaiPXIco',db:'https://marko-6a429-default-rtdb.firebaseio.com'};
-const SERVER_LISTS=['items','contacts','invoices','vouchers','collections','purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash'];
+const SERVER_LISTS=['items','contacts','invoices','vouchers','collections','purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash','counts','countDraft','auditOk'];
 const SERVER_BACKUP='accounting_server_backup';
 const isServer=()=>getSync()?.kind==='server';
 let serverSession={refresh:'',token:'',until:0};
@@ -2535,7 +2566,7 @@ function trashOf(kind){return (db.trash||[]).filter(entry=>entry.kind===kind).ma
 function nextId(list){const kind=TRASH_KINDS.find(name=>db[name]===list);return Math.max(0,...list.map(x=>x.id),...(kind?trashOf(kind).map(x=>x.id):[]),...(list===db.transit?usedTransit():[]),...(list===db.orders?[...db.imports,...trashOf('imports')].flatMap(bill=>bill.items).flatMap(line=>line.orders||[]).map(part=>part.orderId):[]),...(list===db.imports?[...db.purchases,...trashOf('purchases')].flatMap(p=>p.items||[]).map(line=>Number(line.importId||0)):[]))+1}
 // أرقام بضاعة حُذفت مع طلبيتها أو ما زالت مذكورة في فاتورة شراء: لا تُستخدم من جديد
 function usedTransit(){return [...db.trash.flatMap(entry=>entry.transit||[]).map(record=>record.id),...[...db.purchases,...trashOf('purchases')].flatMap(p=>p.items||[]).flatMap(line=>line.transit||[]).map(part=>part.transitId)]}
-function nextItemId(){return Math.max(nextId(db.items),...[...db.invoices,...db.purchases,...db.quotes,...TRASH_BILLS.flatMap(trashOf)].flatMap(invoiceLines).map(line=>Number(line.itemId||0)+1))}
+function nextItemId(){return Math.max(nextId(db.items),...[...db.invoices,...db.purchases,...db.quotes,...db.counts,...TRASH_BILLS.flatMap(trashOf)].flatMap(invoiceLines).map(line=>Number(line.itemId||0)+1))}
 function productNumber(item){return item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`}
 function legacyBarcodeForItemId(id){
   const body=`200${String(id).padStart(9,'0')}`.slice(-12);
@@ -3516,7 +3547,7 @@ function printReport(mono,type='',range=null){
 const PAGE_RENDER={
   dashboard:()=>renderDashboard(),invoices:()=>{showReturnFields();renderSelects();renderInvoiceDraft()},quotes:()=>renderQuotes(),purchases:()=>renderPurchases(),orders:()=>renderOrders(),transit:()=>renderOrders(),imports:()=>renderImports(),
   credit:()=>renderCredit(),remind:()=>renderRemind(),vouchers:()=>renderVouchers(),expenses:()=>renderExpenses(),cash:()=>renderCash(),statement:()=>renderStatement(),inventory:()=>renderItems(),barcode:()=>renderLabels(),
-  movement:()=>renderMovement(),reports:()=>renderReports(),years:()=>renderYears(),contacts:()=>renderContacts()
+  movement:()=>renderMovement(),reports:()=>renderReports(),years:()=>renderYears(),contacts:()=>renderContacts(),stocktake:()=>renderStocktake(),audit:()=>renderAudit()
 },stalePages=new Set();
 function freshPage(id){if(stalePages.delete(id))PAGE_RENDER[id]()}
 function renderAll(){
@@ -3555,6 +3586,7 @@ function dashAlerts(debtors){
   if(remind.length&&opt('aRemind'))alerts.push(['warn',`عملاء حان موعد تذكيرهم بالدفع: ${remind.length}، بإجمالي ${money(round2(remind.reduce((n,row)=>n+row.balance,0)))}`,'إرسال التذكير',"goPage('remind')"]);
   if(openQuotes().length&&opt('aQuotes'))alerts.push(['warn',`فواتير مبدئية لم تُرحّل: ${openQuotes().length}`,'عرض الفواتير',"goPage('quotes')"]);
   if(quiet.length&&opt('aQuiet'))alerts.push(['warn',`عملاء عليهم مديونية بدون أي حركة منذ ${dayWord(opt('quietDays'))}: ${quiet.length}، بإجمالي ${money(quiet.reduce((n,c)=>n+c.balance,0))}`,'عرض المديونية',"goPage('credit')"]);
+  if(auditBad)alerts.push(['bad',`أخطاء تحتاج مراجعة في الحسابات: ${auditBad}`,'فحص الحسابات',"goPage('audit')"]);
   if(db.cashStart&&opt('aCash')){
     const last=db.cashDays.map(day=>day.dateKey).sort().at(-1)||db.cashStart.dateKey,days=daysSince(last);
     if(days>=opt('cashDays'))alerts.push(['warn',`لم تُجرد الخزنة منذ ${dayWord(days)}`,'جرد الخزنة',"goPage('cash')"]);
@@ -3569,7 +3601,7 @@ function dashTopItems(invoices){
 }
 function dashSections(){
   const count=(list,word)=>`${list.length.toLocaleString('en-US')} ${word}`,drawer=cashNow();
-  const notes={years:'كل سنة بتقاريرها',imports:`لم تصل: ${db.imports.filter(bill=>impState(bill)!=='done').length}`,invoices:count(db.invoices.filter(inThisYear),'فاتورة'),quotes:`لم تُرحّل: ${openQuotes().length}`,purchases:count(db.purchases.filter(inThisYear),'فاتورة'),orders:`مطلوب شراؤه: ${orderRows().filter(row=>row.left>0).length}`,transit:`أصناف: ${transitRows().filter(row=>row.left+row.draft>0).length}`,credit:'المديونية والتحصيل',remind:remindList().length?`مطلوب الآن: ${remindList().length}`:'رسائل واتساب للعملاء',vouchers:count(db.vouchers.filter(inThisYear),'سند'),expenses:count(db.expenses.filter(inThisYear),'مصروف'),cash:drawer===null?'لم تبدأ بعد':'الموجود وجرد آخر اليوم',statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),movement:'الناقص والأكثر ربحًا',barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),admin:'التحكم في البرنامج',reports:'المبيعات والأرباح'};
+  const notes={years:'كل سنة بتقاريرها',stocktake:db.countDraft.length?`عد مفتوح: ${db.countDraft.length}`:db.counts.length?`آخر جرد ${docDate(lastCount())}`:'عد البضاعة ومقارنتها',audit:auditBad===null?'اكتشاف الأخطاء':auditBad?`أخطاء: ${auditBad}`:'لا توجد أخطاء',imports:`لم تصل: ${db.imports.filter(bill=>impState(bill)!=='done').length}`,invoices:count(db.invoices.filter(inThisYear),'فاتورة'),quotes:`لم تُرحّل: ${openQuotes().length}`,purchases:count(db.purchases.filter(inThisYear),'فاتورة'),orders:`مطلوب شراؤه: ${orderRows().filter(row=>row.left>0).length}`,transit:`أصناف: ${transitRows().filter(row=>row.left+row.draft>0).length}`,credit:'المديونية والتحصيل',remind:remindList().length?`مطلوب الآن: ${remindList().length}`:'رسائل واتساب للعملاء',vouchers:count(db.vouchers.filter(inThisYear),'سند'),expenses:count(db.expenses.filter(inThisYear),'مصروف'),cash:drawer===null?'لم تبدأ بعد':'الموجود وجرد آخر اليوم',statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),movement:'الناقص والأكثر ربحًا',barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),admin:'التحكم في البرنامج',reports:'المبيعات والأرباح'};
   document.getElementById('dashSections').innerHTML=[...document.querySelectorAll('.nav-btn')].filter(button=>button.dataset.page!=='dashboard'&&!pageHidden(button.dataset.page)).map(button=>`<button type="button" onclick="goPage('${button.dataset.page}')"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[button.dataset.page]||''}</svg><span><strong>${button.textContent.trim()}</strong><small>${pageClosed(button.dataset.page)?'تفتح بكلمة السر':notes[button.dataset.page]||''}</small></span></button>`).join('');
 }
 function dashSystem(){
@@ -3878,6 +3910,8 @@ function notify(message){
 function goPage(id){openPage(id,document.querySelector(`.nav-btn[data-page="${id}"]`))}
 const NAV_ICONS={
   imports:'<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  stocktake:'<path d="M9 4h6v3H9zM15 5h4v16H5V5h4M8 12l2 2 3-3M8 18h8M15 13h1"/>',
+  audit:'<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4"/>',
   years:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
   orders:'<path d="M6 5h12v16H6zM9 3h6v4H9zM9 11h6M9 15h4"/>',
   transit:'<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8M6.500 19a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3zM17.500 19a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z"/>',
@@ -5911,6 +5945,211 @@ function sendImpExcel(){
     ...bill.items.map((line,index)=>{const used=packed.get(line.pid)||0,own=used<line.qty?line:{},box={...sums.lines[index],boxes:impBox(line,used).boxes};return excelRow([index+1,line.itemName,line.itemNumber,line.itemModel,line.qty,excelMoney(line.yuan),excelMoney(round2(line.qty*line.yuan)),own.per||'',box.boxes||'',own.l||'',own.w||'',own.h||'',box.cbm?Number(box.cbm.toFixed(4)):'',box.kg?round2(box.kg):'',...(packs.length?[impCartonNames(bill,line).map(entry=>entry.name).join(', ')]:[])])}),
     excelRow(['Total','','','',sums.qty,'',excelMoney(sums.yuan),'',sums.boxes||'','','','',sums.cbm?Number(sums.cbm.toFixed(4)):'',sums.kg||'',...(packs.length?['']:[])],'total')]},...(packs.length?[impPackSheet(bill)]:[])],`${impNumber(bill)}-${contactName(bill.supplierId)}.xls`.replace(/[\\/:*?"<>|\s]+/g,'-'));
 }
+/* ===== جرد المخزن =====
+   العد المفتوح في db.countDraft: سجل لكل صنف فيه counted المعدود وbase الكمية المسجلة وقت العد.
+   الاعتماد يضيف الفرق (المعدود ناقص المسجل وقت العد) إلى الكمية الحالية، فلا يضيع بيع تم بعد العد.
+   الجرد المعتمد في db.counts، وqty في كل سطر هي الفرق. رقمه من أول صنف معدود، فلا يتكرر لو اعتُمد على جهازين. */
+let countTab='all',countLimit=40,countQuiet=false;
+function countDrafts(){
+  const map=new Map();
+  db.countDraft.forEach(entry=>{const old=map.get(entry.itemId);if(!old||entry.at>old.at)map.set(entry.itemId,entry)});
+  return new Map(db.items.filter(item=>map.has(item.id)).map(item=>[item.id,map.get(item.id)]));
+}
+function countGap(entry){return round2(entry.counted-entry.base)}
+function countValue(count){return round2(count.items.reduce((sum,line)=>sum+line.qty*Number(line.cost||0),0))}
+function lastCount(){return [...db.counts].sort((a,b)=>b.at.localeCompare(a.at))[0]||null}
+const isolated=text=>`\u2066${text}\u2069`,signed=value=>value>0?`+${value}`:String(value),countWay=value=>value<0?'عجز':'زيادة';
+function countState(entry){
+  if(!entry)return '<span class="badge credit">لم يُعد</span>';
+  const gap=countGap(entry);return gap?`<span class="badge balance">${countWay(gap)} ${Math.abs(gap)}</span>`:'<span class="badge good">مطابق</span>';
+}
+function countFound(drafts){
+  const words=normalizeSearch(document.getElementById('countSearch').value).split(/\s+/).filter(Boolean);
+  return db.items.filter(item=>{
+    const entry=drafts.get(item.id);if(countTab==='left'&&entry||countTab==='done'&&!entry||countTab==='diff'&&!(entry&&countGap(entry)))return false;
+    if(!words.length)return true;
+    const text=normalizeSearch([item.name,productNumber(item),item.number2,item.model,item.code,...(item.altCodes||[])].filter(Boolean).join(' '));return words.every(word=>text.includes(word));
+  });
+}
+function renderStocktake(){
+  const field=id=>document.getElementById(id),drafts=countDrafts(),gaps=[...drafts].map(([id,entry])=>({gap:countGap(entry),cost:Number(db.items.find(item=>item.id===id).cost||0)})).filter(row=>row.gap);
+  const names={all:['الكل',db.items.length],left:['لم يُعد',db.items.length-drafts.size],done:['تم عده',drafts.size],diff:['به فرق',gaps.length]};
+  field('countTabs').querySelectorAll('button').forEach(button=>{const [name,number]=names[button.dataset.countTab];button.textContent=`${name} (${number})`;button.setAttribute('aria-pressed',String(button.dataset.countTab===countTab))});
+  const less=round2(gaps.filter(row=>row.gap<0).reduce((sum,row)=>sum-row.gap*row.cost,0)),more=round2(gaps.filter(row=>row.gap>0).reduce((sum,row)=>sum+row.gap*row.cost,0));
+  field('countTotals').innerHTML=drafts.size?`<div class="total" style="flex-wrap:wrap"><strong>تم عد ${drafts.size} من ${db.items.length}</strong><span>قيمة العجز: ${money(less)}</span><span>قيمة الزيادة: ${money(more)}</span></div>`:'';
+  field('countSaveBox').style.display=drafts.size?'':'none';
+  // أثناء الكتابة تتحدث الحالة فقط، حتى لا تضيع الخانة من تحت اليد
+  if(countQuiet){field('countList').querySelectorAll('.count-row').forEach(row=>{row.querySelector('.count-state').innerHTML=countState(drafts.get(Number(row.dataset.id)))});return}
+  const found=countFound(drafts);
+  field('countList').innerHTML=found.length?found.slice(0,countLimit).map(item=>{const entry=drafts.get(item.id);return `<div class="count-row" data-id="${item.id}"><div class="count-info"><strong>${escapeHtml(item.name)}</strong><small><bdi>${escapeHtml(productNumber(item))}</bdi>${item.model?`، ${escapeHtml(item.model)}`:''}</small><small>المسجل: ${Number(item.qty||0)}</small></div><label>الموجود فعلًا<input type="number" inputmode="decimal" min="0" step="any" value="${entry?entry.counted:''}"></label><div class="count-state">${countState(entry)}</div></div>`}).join('')+(found.length>countLimit?`<div style="text-align:center;padding:12px 0"><button type="button" class="btn btn-dark btn-sm" onclick="countLimit+=80;renderStocktake()">عرض المزيد (باقي ${found.length-countLimit})</button></div>`:''):`<div class="empty">${!db.items.length?'لا توجد أصناف مسجلة':countTab==='left'&&!field('countSearch').value?'تم عد كل الأصناف':'لا توجد أصناف هنا'}</div>`;
+  const old=[...db.counts].sort((a,b)=>b.at.localeCompare(a.at));
+  field('countHistory').innerHTML=old.length?old.map(count=>{const rows=count.items.filter(line=>line.qty),value=countValue(count);return `<details class="count-old" data-id="${escapeHtml(count.id)}"><summary><strong>${docDate(count)}</strong>، تم عد ${count.items.length}، به فرق: ${rows.length}، ${value?`صافي ${countWay(value)} ${money(Math.abs(value))}`:'بدون فرق في القيمة'}</summary>${count.note?`<p class="hint">${escapeHtml(count.note)}</p>`:''}<div class="table-wrap">${countTable(rows)}</div><div class="actions"><button type="button" class="btn btn-dark btn-sm" data-count-do="print">طباعة</button><button type="button" class="btn btn-dark btn-sm" data-count-do="excel">Excel</button><button type="button" class="btn btn-danger btn-sm" data-count-do="delete">حذف وإلغاء أثره</button></div></details>`}).join(''):'<div class="empty">لم يُعتمد أي جرد بعد</div>';
+}
+function countTable(rows){
+  return rows.length?`<table style="min-width:0"><thead><tr><th>الصنف</th><th>المسجل</th><th>الفعلي</th><th>الفرق</th><th>قيمة الفرق</th></tr></thead><tbody>${rows.map(line=>`<tr><td style="white-space:normal">${escapeHtml(line.itemName)}${partNumberHtml(line.itemNumber)}</td><td>${line.was}</td><td>${line.counted}</td><td><bdi dir="ltr">${signed(line.qty)}</bdi></td><td class="num">${money(round2(Math.abs(line.qty)*Number(line.cost||0)))}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">كل الأصناف المعدودة مطابقة</div>';
+}
+function setCount(input){
+  const id=Number(input.closest('.count-row').dataset.id),item=db.items.find(entry=>entry.id===id),old=countDrafts().get(id),text=input.value.trim();
+  if(!item)return true;
+  if(input.validity.badInput||text!==''&&!(Number(text)>=0)){input.value=old?old.counted:'';notify('اكتب عددًا صحيحًا، أو اترك الخانة فارغة');return false}
+  if(text===''?!old:old&&old.counted===round2(text))return true;
+  db.countDraft=db.countDraft.filter(entry=>entry.itemId!==id);
+  if(text!=='')db.countDraft.push({id:`${Date.now().toString(36)}-${id}`,itemId:id,counted:round2(text),base:Number(item.qty||0),at:new Date().toISOString()});
+  countQuiet=true;try{save()}finally{countQuiet=false}
+  return true;
+}
+document.getElementById('countList').addEventListener('change',event=>{if(event.target.matches('input'))setCount(event.target)});
+document.getElementById('countList').addEventListener('keydown',event=>{
+  if(event.key!=='Enter'||!event.target.matches('input'))return;
+  event.preventDefault();if(!setCount(event.target))return;
+  const search=document.getElementById('countSearch'),next=event.target.closest('.count-row').nextElementSibling?.querySelector('input');
+  if(search.value||!next){search.value='';countLimit=40;renderStocktake();search.focus()}else{next.focus();next.select()}
+});
+document.getElementById('countTabs').addEventListener('click',event=>{const tab=event.target.dataset.countTab;if(tab){countTab=tab;countLimit=40;renderStocktake()}});
+document.getElementById('countHistory').addEventListener('click',event=>{
+  const what=event.target.dataset.countDo;if(!what)return;
+  const id=event.target.closest('.count-old').dataset.id,count=db.counts.find(entry=>entry.id===id);if(!count)return;
+  if(what==='delete')deleteCount(id);
+  else if(what==='excel')downloadExcel([countsSheet([count])],`جرد-المخزن-${count.dateKey}.xls`);
+  else printSheet('جرد المخزن',`${docDate(count)}، تم عد ${count.items.length} صنف${count.note?`، ${count.note}`:''}`,countTable(count.items));
+});
+function searchCount(text){
+  // رقم كان مكتوبًا ولم يُحفظ بعد يُحفظ قبل الانتقال لصنف آخر
+  const active=document.activeElement;if(active?.matches?.('#countList input'))setCount(active);
+  countTab='all';countLimit=40;document.getElementById('countSearch').value=text;renderStocktake();
+}
+function itemToCount(item){
+  searchCount(productNumber(item));
+  const input=document.querySelector(`#countList .count-row[data-id="${item.id}"] input`);if(input){input.scrollIntoView({block:'center'});input.focus();input.select()}
+}
+function cameraToCount(code,known){const item=known||findByCode(code);if(item)itemToCount(item);else{searchCount('');notify(`لا يوجد صنف مسجل برقم ${code}`)}}
+const COUNT_WORDS={number:cameraToCount,text:searchCount,found:itemToCount};
+async function saveCount(allowed){
+  const drafts=countDrafts();if(!drafts.size)return notify('اكتب عدد صنف واحد على الأقل');
+  if(!adminReady&&allowed!==true){
+    if(!db.lock)return notify('حدد كلمة سر من صفحة «الضبط» أولًا، وبعدها اعتمد الجرد');
+    return askPage('اعتماد الجرد وتعديل كميات المخزن بكلمة سر الضبط',()=>saveCount(true));
+  }
+  const gaps=[...drafts.values()].map(countGap),less=gaps.filter(gap=>gap<0).length,more=gaps.filter(gap=>gap>0).length,left=db.items.length-drafts.size;
+  if(!await ask(`اعتماد الجرد؟\nتم عد: ${drafts.size}\nمطابق: ${drafts.size-less-more}، عجز: ${less}، زيادة: ${more}${left?`\nلم يُعد: ${left}، وستبقى كمياتها كما هي.`:''}\n\nستتعدل كميات الأصناف التي بها فرق.`))return;
+  // المزامنة قد تغيّر البيانات أثناء السؤال
+  const rows=[...countDrafts()];if(!rows.length)return;
+  const first=rows.map(([,entry])=>entry).sort((a,b)=>a.at.localeCompare(b.at)||a.id.localeCompare(b.id))[0],note=document.getElementById('countNote').value.trim(),now=stamp();
+  const items=rows.map(([id,entry])=>{const item=db.items.find(other=>other.id===id),qty=countGap(entry);if(qty)item.qty=round2(Number(item.qty||0)+qty);return {itemId:id,itemName:item.name,itemNumber:productNumber(item),was:entry.base,counted:entry.counted,qty,cost:Number(item.cost||0)}});
+  db.counts.push({id:`c-${first.id}`,...now,at:now.createdAt,items,...(note?{note}:{})});db.countDraft=[];
+  document.getElementById('countNote').value='';document.getElementById('countSearch').value='';countTab='all';countLimit=40;
+  save();notify(less||more?`تم اعتماد الجرد وتعديل كميات ${less+more} صنف`:'تم اعتماد الجرد، وكل الأصناف المعدودة مطابقة');
+}
+async function clearCount(){
+  if(!db.countDraft.length||!await ask(`حذف العد المفتوح؟\nالأصناف المعدودة: ${countDrafts().size}. كميات المخزن لن تتغير، ولن ترجع الأعداد التي كتبتها.`))return;
+  db.countDraft=[];save();notify('تم إلغاء العد');
+}
+async function deleteCount(id){
+  if(adminBlocked())return;
+  const find=()=>db.counts.find(entry=>entry.id===id);if(!find()||!await ask(`حذف جرد ${docDate(find())} وإلغاء أثره؟\nسترجع كميات الأصناف كما كانت قبل اعتماده.${TRASH_NOTE}`))return;
+  const count=find();if(!count)return;
+  const stock=count.items.filter(line=>line.qty&&stockItem(line.itemId)).map(line=>({itemId:line.itemId,qty:-line.qty}));
+  stock.forEach(move=>{const item=stockItem(move.itemId);item.qty=round2(Number(item.qty||0)+move.qty)});
+  toTrash('counts',count,stock.length?{stock}:{});db.counts=db.counts.filter(entry=>entry!==count);save();notify(TRASH_DONE);
+}
+function countsSheet(list){
+  return excelTable('جرد المخزن',['التاريخ','رقم الصنف','الصنف','المسجل','الفعلي','الفرق','التكلفة','قيمة الفرق','ملاحظة'],list.flatMap(count=>count.items.map(line=>[docDate(count),line.itemNumber,line.itemName,line.was,line.counted,line.qty,excelMoney(line.cost),excelMoney(round2(line.qty*Number(line.cost||0))),count.note||''])),[80,100,190,70,70,70,90,95,180]);
+}
+function printCountSheet(){
+  const items=countFound(countDrafts());if(!items.length)return notify('لا توجد أصناف لطباعتها');
+  printSheet('ورقة عد المخزن',`عدد الأصناف: ${items.length}`,`<table><thead><tr><th>م</th><th>رقم الصنف</th><th>الصنف</th><th>الموديل</th><th>المسجل</th><th style="width:90px">الموجود فعلًا</th></tr></thead><tbody>${items.map((item,index)=>`<tr><td>${index+1}</td><td><bdi>${escapeHtml(productNumber(item))}</bdi></td><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.model||'')}</td><td>${Number(item.qty||0)}</td><td></td></tr>`).join('')}</tbody></table>`);
+}
+/* ===== فحص الحسابات =====
+   يقرأ فقط. كل مجموعة: bad خطأ يجب تصحيحه، أو warn شيء للمراجعة يمكن إخفاؤه، ورقمه يُحفظ في db.auditOk. */
+let auditBad=null,auditShowOk=false,auditRuns=[];
+function findProblems(){
+  const groups=[],add=(level,title,tip,rows)=>{if(rows.length)groups.push({level,title,tip,rows})},number=value=>Number(value||0),near=(a,b,gap=.05)=>Math.abs(a-b)<=gap;
+  const today=localDateKey(),party=new Map(db.contacts.map(c=>[c.id,c])),openItem=id=>()=>{goPage('inventory');editItem(id)},openBill=id=>()=>openInvoiceModal(id),openBuy=id=>()=>openPurchaseModal(id),openParty=id=>()=>showSupplierStatement(id);
+  const billName=i=>`${i.type==='sale'?'فاتورة بيع':'مرتجع'} رقم ${i.id}`,billSub=i=>`${contactName(i.customerId)}، ${docDate(i)}، ${money(Math.abs(i.total))}`,buySub=p=>`${contactName(p.supplierId)}، ${docDate(p)}، ${money(p.total)}`;
+  const pairs=(list,keyOf,make)=>{const seen=new Map(),rows=[];list.forEach(record=>{const key=keyOf(record);if(!key)return;const old=seen.get(key);if(old)rows.push(make(old,record));else seen.set(key,record)});return rows};
+  // أرقام تالفة أو سجلات مكررة
+  const broken=[],check=(name,list,keys,label,run)=>list.forEach(record=>{if(keys.some(key=>record[key]!==undefined&&record[key]!==null&&!Number.isFinite(Number(record[key]))))broken.push({id:`num:${name}:${record.id}`,text:label(record),sub:'فيها مبلغ أو كمية غير مقروءة',run:run?.(record.id)})});
+  check('item',db.items,['qty','cost','price'],r=>r.name,openItem);check('inv',db.invoices,['total','paid','discount'],billName,openBill);check('buy',db.purchases,['total','paid'],r=>`فاتورة شراء رقم ${r.id}`,openBuy);check('v',db.vouchers,['amount'],r=>`سند رقم ${r.id}`);check('c',db.collections,['amount'],r=>`تحصيل رقم ${r.id}`);check('e',db.expenses,['amount'],r=>`مصروف ${r.category}`);
+  [['items','صنف'],['contacts','عميل أو مورد'],['invoices','فاتورة'],['purchases','فاتورة شراء'],['vouchers','سند'],['collections','تحصيل'],['expenses','مصروف']].forEach(([name,word])=>pairs(db[name],r=>String(r.id),(a,b)=>broken.push({id:`twice:${name}:${b.id}`,text:`${word} رقم ${b.id} مكرر`,sub:'سجلان مختلفان بنفس الرقم الداخلي'})));
+  add('bad','بيانات تالفة','أبلغ من يطوّر البرنامج قبل تعديلها.',broken);
+  // المخزن
+  add('bad','أصناف كميتها أقل من صفر','غالبًا بيع لم يُسجل شراؤه. عد الصنف من «جرد المخزن» وصحّح كميته.',db.items.filter(item=>number(item.qty)<0).map(item=>({id:`neg:${item.id}`,text:item.name,sub:`${isolated(productNumber(item))}، الكمية المسجلة ${isolated(item.qty)}`,run:openItem(item.id)})));
+  const codes=new Map(),sameCode=[];db.items.forEach(item=>new Set([productNumber(item),item.number2,item.code,...(item.altCodes||[])].map(code=>normalizeSearch(code||'')).filter(Boolean)).forEach(code=>{const old=codes.get(code);if(old)sameCode.push({id:`code:${old.id}:${item.id}`,text:`الرقم ${isolated(code)}`,sub:`مسجل على «${old.name}» و«${item.name}»`,run:openItem(item.id)});else codes.set(code,item)}));
+  add('bad','رقم واحد على صنفين','البيع بالباركود قد يخصم من الصنف الخطأ. غيّر رقم أحدهما.',sameCode);
+  // الفواتير
+  const wrong=[],old=[];
+  db.invoices.forEach(invoice=>{
+    const lines=invoiceLines(invoice),gross=invoiceGross(invoice),due=round2(gross-number(invoice.discount)),slack=Math.max(.05,lines.length*.01);
+    const bad=lines.find(line=>!near(Math.abs(number(line.total)),number(line.qty)*number(line.price),Math.max(.05,number(line.qty)*.006))),row=why=>({id:`sum:${invoice.id}`,text:billName(invoice),sub:`${billSub(invoice)}. ${why}`,run:openBill(invoice.id)}),list=invoice.historicalImport?old:wrong;
+    if(!near(Math.abs(number(invoice.total)),due,slack))list.push(row(`مجموع الأصناف بعد الخصم ${money(due)}`));
+    else if(bad)list.push(row(`«${bad.itemName}»: ${bad.qty} × ${money(bad.price)} لا يساوي ${money(Math.abs(number(bad.total)))}`));
+    else if(invoicePaid(invoice)>number(invoice.total)+slack&&invoice.type==='sale')list.push(row(`المدفوع ${money(invoicePaid(invoice))} أكبر من الإجمالي`));
+  });
+  add('bad','فواتير بيع ومرتجعات إجماليها غير مظبوط','افتح الفاتورة وعدّلها من زر «تعديل».',wrong);
+  add('warn','فواتير مستوردة من Excel إجماليها مختلف عن أصنافها','راجعها على الملف الأصلي.',old);
+  add('bad','فواتير شراء إجماليها غير مظبوط','',db.purchases.filter(p=>!near(number(p.total),round2(invoiceLines(p).reduce((sum,line)=>sum+number(line.total),0)),Math.max(.05,invoiceLines(p).length*.01))||number(p.paid)>number(p.total)+.05).map(p=>({id:`buy:${p.id}`,text:`فاتورة شراء رقم ${p.id}`,sub:`${buySub(p)}. مجموع الأصناف ${money(round2(invoiceLines(p).reduce((sum,line)=>sum+number(line.total),0)))}، والمدفوع ${money(number(p.paid))}`,run:openBuy(p.id)})));
+  const back=new Map();db.invoices.filter(i=>i.type==='return'&&i.returnSourceInvoiceId).forEach(i=>back.set(Number(i.returnSourceInvoiceId),[...(back.get(Number(i.returnSourceInvoiceId))||[]),i]));
+  const sales=new Map(db.invoices.filter(i=>i.type==='sale').map(i=>[i.id,i])),over=[],lost=[];
+  back.forEach((list,id)=>{
+    const source=sales.get(id);if(!source)return list.forEach(i=>lost.push({id:`ret:${i.id}`,text:billName(i),sub:`${billSub(i)}. فاتورة البيع رقم ${id} غير موجودة`,run:openBill(i.id)}));
+    const many=(bills,itemId)=>bills.flatMap(invoiceLines).filter(line=>Number(line.itemId)===itemId).reduce((sum,line)=>sum+number(line.qty),0);
+    new Set(list.flatMap(invoiceLines).map(line=>Number(line.itemId))).forEach(itemId=>{const sold=many([source],itemId),returned=many(list,itemId);if(sold&&returned>sold+.001)over.push({id:`over:${id}:${itemId}`,text:`مرتجع أكبر من المباع في ${billName(source)}`,sub:`${contactName(source.customerId)}. المباع ${sold}، والمرتجع ${round2(returned)}`,run:openBill(id)})});
+  });
+  add('bad','مرتجع أكبر من الكمية المباعة','',over);
+  // حركات بلا صاحب
+  const orphan=(list,key,label,run)=>list.filter(record=>!party.has(Number(record[key]))).forEach(record=>lost.push({id:`lost:${key}:${label(record)}`,text:label(record),sub:`${docDate(record)}، ${money(Math.abs(number(record.total??record.amount)))}. صاحبها غير موجود في العملاء والموردين`,run:run?.(record.id)}));
+  orphan(db.invoices,'customerId',billName,openBill);orphan(db.purchases,'supplierId',p=>`فاتورة شراء رقم ${p.id}`,openBuy);orphan(db.vouchers,'contactId',v=>`سند رقم ${v.id}`);orphan(db.collections,'customerId',c=>`تحصيل رقم ${c.id}`);
+  add('bad','حركات غير مرتبطة','مبالغها لا تظهر في حساب أي عميل أو مورد.',lost);
+  // الرصيد محسوب بطريقتين مختلفتين: من الكشف سطرًا سطرًا، ومن المجاميع
+  add('bad','رصيد لا يطابق كشف الحساب','',db.contacts.map(c=>{const rows=round2(accountRows(c.id).reduce((sum,row)=>sum+number(row.debit)-number(row.credit),0)),balance=c.type==='supplier'?-supplierDue(c.id):customerBalance(c.id);return near(rows,balance)?null:{id:`bal:${c.id}`,text:c.name,sub:`الكشف ${money(rows)}، والرصيد ${money(balance)}`,run:openParty(c.id)}}).filter(Boolean));
+  const dated=[...db.invoices.map(i=>[i,billName(i),openBill(i.id)]),...db.purchases.map(p=>[p,`فاتورة شراء رقم ${p.id}`,openBuy(p.id)]),...db.vouchers.map(v=>[v,`سند رقم ${v.id}`,party.has(v.contactId)&&openParty(v.contactId)]),...db.collections.map(c=>[c,`تحصيل رقم ${c.id}`,party.has(c.customerId)&&openParty(c.customerId)]),...db.expenses.map(e=>[e,`مصروف ${e.category}`])];
+  add('bad','تاريخها بعد اليوم','صحّح التاريخ من صفحة «الضبط».',dated.filter(([r])=>entryDateKey(r)>today).map(([r,text,run])=>({id:`future:${text}:${r.id}`,text,sub:docDate(r),run})));
+  // للمراجعة
+  const names=db.contacts.filter(c=>c.name);
+  add('warn','عملاء أو موردون قد يكونون مكررين','إن كانا الشخص نفسه فحسابه مقسوم على اسمين.',[...pairs(names,c=>`${c.type}:${cleanName(c.name)}`,(a,b)=>({id:`name:${a.id}:${b.id}`,text:b.name,sub:'مسجل مرتين بنفس الاسم',run:openParty(b.id)})),...pairs(names,c=>{const phone=whatsNumber(c.phone);return phone&&`${c.type}:${phone}`},(a,b)=>cleanName(a.name)===cleanName(b.name)?null:{id:`phone:${a.id}:${b.id}`,text:`«${a.name}» و«${b.name}»`,sub:'نفس رقم الهاتف',run:openParty(b.id)}).filter(Boolean)]);
+  add('warn','أصناف قد تكون مكررة','نفس الاسم والموديل برقمين مختلفين.',pairs(db.items,item=>`${cleanName(item.name)}|${cleanName(item.model||'')}`,(a,b)=>({id:`item:${a.id}:${b.id}`,text:`${b.name}${b.model?` — ${b.model}`:''}`,sub:`${isolated(productNumber(a))} و${isolated(productNumber(b))}`,run:openItem(b.id)})));
+  const sign=record=>invoiceLines(record).map(line=>`${line.itemId}:${line.qty}:${line.price}`).sort().join();
+  add('warn','فواتير قد تكون مسجلة مرتين','نفس الاسم واليوم والأصناف والأسعار.',[...pairs(db.invoices,i=>`${i.type}:${i.customerId}:${entryDateKey(i)}:${i.total}:${sign(i)}`,(a,b)=>({id:`inv2:${a.id}:${b.id}`,text:`${billName(a)} ورقم ${b.id}`,sub:billSub(b),run:openBill(b.id)})),...pairs(db.purchases,p=>`${p.supplierId}:${entryDateKey(p)}:${p.total}:${sign(p)}`,(a,b)=>({id:`buy2:${a.id}:${b.id}`,text:`فاتورة شراء رقم ${a.id} ورقم ${b.id}`,sub:buySub(b),run:openBuy(b.id)}))]);
+  add('warn','دفعات قد تكون مسجلة مرتين','نفس الاسم واليوم والمبلغ.',pairs([...db.collections.map(c=>({who:c.customerId,way:'receipt',word:'تحصيل',r:c})),...db.vouchers.filter(v=>!v.opening).map(v=>({who:v.contactId,way:v.type,word:'سند',r:v}))].filter(row=>!row.r.undated),row=>`${row.who}:${row.way}:${entryDateKey(row.r)}:${row.r.amount}`,(a,b)=>({id:`pay2:${a.word}${a.r.id}:${b.word}${b.r.id}`,text:`${money(b.r.amount)} من حساب ${contactName(b.who)}`,sub:`${docDate(b.r)}، ${a.word} رقم ${a.r.id} و${b.word} رقم ${b.r.id}`,run:party.has(b.who)&&openParty(b.who)})));
+  add('warn','عملاء حسابهم لصالحهم','دفعوا أكثر مما عليهم، أو توجد فاتورة لم تُسجل.',db.contacts.filter(c=>c.type==='customer').map(c=>[c,customerBalance(c.id)]).filter(([,balance])=>balance<-.05).map(([c,balance])=>({id:`plus:${c.id}:${balance}`,text:c.name,sub:`له ${money(-balance)}`,run:openParty(c.id)})));
+  add('warn','أصناف موجودة بدون تكلفة','لا يُحسب عليها ربح حتى تكتب تكلفتها.',db.items.filter(item=>number(item.qty)>0&&!number(item.cost)).map(item=>({id:`cost:${item.id}`,text:item.name,sub:`${isolated(productNumber(item))}، الكمية ${item.qty}`,run:openItem(item.id)})));
+  add('warn','سعر البيع أقل من التكلفة أو غير مسجل','',db.items.filter(item=>number(item.qty)>0&&(!number(item.price)||number(item.price)<number(item.cost))).map(item=>({id:`price:${item.id}:${number(item.price)}:${round2(item.cost)}`,text:item.name,sub:`${isolated(productNumber(item))}، البيع ${money(number(item.price))}، والتكلفة ${money(number(item.cost))}`,run:openItem(item.id)})));
+  return groups;
+}
+function auditSplit(){
+  const fine=new Set(db.auditOk.map(entry=>entry.id)),groups=findProblems();let hidden=0;
+  const shown=groups.map(group=>({...group,rows:group.level==='bad'?group.rows:group.rows.filter(row=>{if(!fine.has(row.id))return true;hidden++;return auditShowOk})})).filter(group=>group.rows.length);
+  return {shown,hidden,fine,bad:groups.filter(group=>group.level==='bad').reduce((sum,group)=>sum+group.rows.length,0),warn:shown.filter(group=>group.level==='warn').reduce((sum,group)=>sum+group.rows.filter(row=>!fine.has(row.id)).length,0)};
+}
+function auditFigures(){
+  const customers=db.contacts.filter(c=>c.type==='customer').map(c=>customerBalance(c.id)),drawer=cashNow(),plus=round2(-customers.filter(n=>n<0).reduce((sum,n)=>sum+n,0));
+  return [['مستحق على العملاء',money(round2(customers.filter(n=>n>0).reduce((sum,n)=>sum+n,0)))],...(plus?[['أرصدة لصالح العملاء',money(plus)]]:[]),['مستحق للموردين',money(supplierPayables())],['قيمة المخزن بالتكلفة',money(round2(db.items.reduce((sum,item)=>sum+Number(item.qty||0)*Number(item.cost||0),0)))],['عدد القطع في المخزن',round2(db.items.reduce((sum,item)=>sum+Number(item.qty||0),0)).toLocaleString('en-US')],['الخزنة',drawer===null?'لم تبدأ بعد':money(drawer)],['فواتير البيع',String(db.invoices.filter(i=>i.type==='sale').length)],['فواتير الشراء',String(db.purchases.length)]];
+}
+function auditSafety(){
+  const status=document.getElementById('backupStatus').textContent.replace('●','').trim(),linked=Boolean(getSync()),saved=localStorage.getItem(LAST_EXPORT),copy=localStorage.getItem(SERVER_BACKUP),count=lastCount(),when=key=>{const days=daysSince(key);return `${docDate({dateKey:key})}${days>0?` (منذ ${dayWord(days)})`:' (اليوم)'}`};
+  return [[linked&&!serverAuthLost,'المزامنة',linked?status:'هذا الجهاز غير متصل بالسيرفر','فتح','openSyncModal()'],...(isServer()?[[Boolean(copy)&&daysSince(copy)<=2,'نسخة السيرفر اليومية',copy?when(copy):'لم تُسجل من هذا الجهاز بعد','فتح','openBackups()']]:[]),[Boolean(saved)&&daysSince(saved)<=7,'نسخة Excel على هذا الجهاز',saved?when(saved):'لا توجد. نزّل نسخة كل أسبوع واحفظها خارج الجهاز','تنزيل','openExcelModal()'],[Boolean(count)&&daysSince(count.dateKey)<=90,'جرد المخزن',count?when(count.dateKey):'لم يتم بعد','فتح',"goPage('stocktake')"]];
+}
+function renderAudit(){
+  const field=id=>document.getElementById(id),{shown,hidden,fine,bad,warn}=auditSplit();auditBad=bad;auditRuns=[];
+  field('auditResult').innerHTML=`<div class="total" style="flex-wrap:wrap"><strong><span class="badge ${bad?'balance':'good'}">${bad?`أخطاء: ${bad}`:'لا توجد أخطاء حسابية'}</span></strong><span>${warn?`أشياء للمراجعة: ${warn}`:'لا يوجد شيء للمراجعة'}</span>${hidden?`<button type="button" class="btn btn-dark btn-sm" onclick="auditShowOk=!auditShowOk;renderAudit()">${auditShowOk?'إخفاء ما تمت مراجعته':`عرض ما تمت مراجعته (${hidden})`}</button>`:''}</div>`;
+  field('auditFigures').innerHTML=auditFigures().map(([name,value])=>`<div><small>${name}</small><strong>${value}</strong></div>`).join('');
+  field('auditSafety').innerHTML=auditSafety().map(([good,name,text,button,run])=>`<div class="audit-row"><div><strong>${name}</strong><small>${escapeHtml(text)}</small></div><span class="badge ${good?'good':'credit'}">${good?'تمام':'راجعه'}</span><button type="button" class="btn btn-dark btn-sm" onclick="${run}">${button}</button></div>`).join('');
+  field('auditGroups').innerHTML=shown.map(({level,title,tip,rows},place)=>`<div class="box" data-group="${place}"><div class="box-head"><h2>${title} <span class="badge ${level==='bad'?'balance':'credit'}">${rows.length}</span></h2>${level==='warn'&&rows.some(row=>!fine.has(row.id))?'<button type="button" class="btn btn-dark btn-sm" data-audit-all>تمت مراجعة الكل</button>':''}</div>${tip?`<p class="hint" style="margin:0 0 6px">${tip}</p>`:''}${rows.slice(0,50).map(row=>{const at=auditRuns.push(row)-1;return `<div class="audit-row"><div><strong>${escapeHtml(row.text)}</strong><small>${escapeHtml(row.sub)}</small></div><div class="actions">${row.run?`<button type="button" class="btn btn-primary btn-sm" data-audit-open="${at}">عرض</button>`:''}${level==='warn'?`<button type="button" class="btn btn-dark btn-sm" data-audit-ok="${at}">${fine.has(row.id)?'إعادة للمراجعة':'تمت المراجعة'}</button>`:''}</div></div>`}).join('')}${rows.length>50?`<p class="hint" style="margin:10px 0 0">يظهر أول 50 من ${rows.length}.</p>`:''}</div>`).join('');
+}
+document.getElementById('auditGroups').addEventListener('click',event=>{
+  const {auditOpen,auditOk}=event.target.dataset;
+  if(auditOpen)return auditRuns[auditOpen]?.run();
+  const at=new Date().toISOString(),done=new Set(db.auditOk.map(entry=>entry.id));
+  if(auditOk){const {id}=auditRuns[auditOk];db.auditOk=done.has(id)?db.auditOk.filter(entry=>entry.id!==id):[...db.auditOk,{id,at}];save()}
+  else if('auditAll' in event.target.dataset){const group=auditSplit().shown[event.target.closest('[data-group]').dataset.group];group?.rows.forEach(({id})=>{if(!done.has(id)){done.add(id);db.auditOk.push({id,at})}});save()}
+});
+function printAudit(){
+  const {shown,bad,warn}=auditSplit();
+  printSheet('فحص الحسابات',`${docDate(stamp())}، أخطاء: ${bad}، للمراجعة: ${warn}`,`<table><tbody>${auditFigures().map(([name,value])=>`<tr><td>${name}</td><td>${value}</td></tr>`).join('')}</tbody></table>${shown.map(({title,rows})=>`<h2>${title} (${rows.length})</h2><table><tbody>${rows.map(row=>`<tr><td>${escapeHtml(row.text)}</td><td>${escapeHtml(row.sub)}</td></tr>`).join('')}</tbody></table>`).join('')}`);
+}
+// فحص هادئ بعد فتح البرنامج، ولو وُجد خطأ يظهر تنبيه في لوحة التحكم
+setTimeout(()=>(window.requestIdleCallback||setTimeout)(()=>{if(appClosed()||auditBad!==null)return;try{auditBad=auditSplit().bad;if(auditBad)freshAfterAudit()}catch(error){console.warn('audit',error)}}),8000);
+function freshAfterAudit(){stalePages.add('dashboard');if(document.querySelector('.page.active').id==='dashboard')freshPage('dashboard')}
 /* ===== سلة المحذوفات =====
    كل حذف ينقل السجل كما هو إلى db.trash ومعه أثر الحذف:
    stock ما تغيّر في كميات الأصناف، values تكلفة وسعر كل صنف قبل الحذف وبعده، quoteId الفاتورة المبدئية المرتبطة.
@@ -5937,6 +6176,7 @@ function trashText({kind,record:r}){
     quotes:()=>[`فاتورة مبدئية ${quoteNumber(r)} — ${party()}`,`${docDate(r)}، ${bill()}`,r.total],
     orders:()=>[`طلبية ${orderNumber(r)} — ${party()||'طلبية لي'}`,`${docDate(r)}، ${bill()}`],
     imports:()=>[`فاتورة استيراد ${impNumber(r)} — ${party()}`,`${docDate(r)}، ${bill()}`],
+    counts:()=>['جرد المخزن',`${docDate(r)}، أصناف بها فرق: ${r.items.filter(line=>line.qty).length}`,countValue(r)],
     papers:()=>[`فاتورة ورق — ${party()}`,`${docDate(r)}${r.number?`، رقم ${r.number}`:''}`,r.total]
   })[kind]();
   return {title,sub,value:amount?money(amount):''};
@@ -7418,11 +7658,12 @@ window.addEventListener('keydown',event=>{
 function handleScan({codes,keys,field,value,sale,buy}){
   if(document.querySelector('dialog[open],.modal.open'))return false;
   const page=document.querySelector('.page.active').id,item=findByCode(codes,keys),typing=field&&field.matches('input,textarea');
-  const free=!typing||field.type==='number'||['invoiceItemSearch','purchaseItemSearch','quoteItemSearch','scanInput','linkSearch'].includes(field.id);
+  const free=!typing||field.type==='number'||['invoiceItemSearch','purchaseItemSearch','quoteItemSearch','scanInput','linkSearch','countSearch'].includes(field.id);
   // خانات الكتابة العادية تستقبل القراءة كما هي، مثل كتابة رقم الصنف بالجهاز
-  if(!['invoices','purchases','quotes','barcode'].includes(page)?typing:!free&&!item)return false;
+  if(!['invoices','purchases','quotes','barcode','stocktake'].includes(page)?typing:!free&&!item)return false;
   if(value!==null&&field.value!==value){field.value=value;field.dispatchEvent(new Event(field.matches('select')?'change':'input',{bubbles:true}))}
-  if(page==='quotes'){if(item)scanToQuote(item);else notify(`لا يوجد صنف مسجل برقم ${codes}`)}
+  if(page==='stocktake')cameraToCount(item?productNumber(item):codes,item);
+  else if(page==='quotes'){if(item)scanToQuote(item);else notify(`لا يوجد صنف مسجل برقم ${codes}`)}
   else if(page==='invoices'&&item)scanToInvoice(item,sale);
   else if(page==='purchases'&&item)scanToPurchase(item,buy);
   else if(['invoices','purchases'].includes(page))offerLink(codes,page);
@@ -8164,7 +8405,7 @@ function revealStatement(){
    الرصيد السابق سند بعلامة opening، والدفعة تحصيل. كلاهما historicalImport فلا يغيّر الخزنة.
    الدفعة الموجودة بنفس العميل والتاريخ والمبلغ لا تتكرر. */
 let accountsRows=null;
-const ACCOUNT_OWN_SHEETS=['الأصناف','العملاء والموردين','السندات','الفواتير','المشتريات','المصروفات','جرد الخزنة','إيداع وسحب الخزنة','الطلبيات','ملخص الأرباح','المبيعات حسب الصنف','فواتير الورق','الفواتير المبدئية','بالطريق','ملخص','الشرح'];
+const ACCOUNT_OWN_SHEETS=['الأصناف','جرد المخزن','العملاء والموردين','السندات','الفواتير','المشتريات','المصروفات','جرد الخزنة','إيداع وسحب الخزنة','الطلبيات','ملخص الأرباح','المبيعات حسب الصنف','فواتير الورق','الفواتير المبدئية','بالطريق','ملخص','الشرح'];
 const cleanName=name=>normalizeSearch(name).replace(/\s+/g,' ');
 function accountNumber(value){
   const text=westDigits(value).replace(/٬/g,',').replace(/٫/g,'.').replace(/\u2212/g,'-').trim();if(!text||text==='-')return 0;
