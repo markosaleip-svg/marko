@@ -92,6 +92,7 @@
   <button class="nav-btn" data-page="quotes" onclick="openPage('quotes',this)">فاتورة مبدئية</button>
   <button class="nav-btn" data-page="purchases" onclick="openPage('purchases',this)">فواتير الشراء</button>
   <button class="nav-btn" data-page="suggest" onclick="openPage('suggest',this)">اقتراح الشراء</button>
+  <button class="nav-btn" data-page="wants" onclick="openPage('wants',this)">القطع المطلوبة</button>
   <button class="nav-btn" data-page="orders" onclick="openPage('orders',this)">الطلبيات</button>
   <button class="nav-btn" data-page="transit" onclick="openPage('transit',this)">بالطريق</button>
   <button class="nav-btn" data-page="imports" onclick="openPage('imports',this)">الاستيراد</button>
@@ -695,6 +696,29 @@
       <p class="hint" style="margin:0 0 14px">كل تعديل في الفواتير والأصناف والأسعار والكميات والعملاء، وكل حذف وإرجاع: متى حدث، وكم كان، وكم أصبح. السجل يُكتب وحده ولا يُحذف منه.</p>
       <div class="contact-filters"><input id="changeSearch" type="search" autocomplete="off" aria-label="بحث في السجل" placeholder="ابحث باسم الصنف أو رقمه أو العميل أو رقم الفاتورة..." oninput="changeLimit=60;renderChanges()"><select id="changeKind" aria-label="النوع" onchange="changeLimit=60;renderChanges()"><option value="">كل التعديلات</option><option value="item">الأصناف والأسعار والكميات</option><option value="bill">الفواتير والتواريخ</option><option value="contact">العملاء والموردون</option><option value="delete">الحذف والإرجاع</option></select></div>
       <div id="changeList"></div>
+    </div>
+  </section>
+
+  <section id="wants" class="page">
+    <div class="box">
+      <h2 id="wantTitle">قطعة مطلوبة</h2>
+      <p class="hint" style="margin:0 0 14px">سجّل ما يطلبه العملاء ولا تجده في المخزن. عندما تدخل القطعة المخزن يظهر تنبيه لإبلاغ العميل.</p>
+      <div class="grid">
+        <div class="field"><label for="wantName">اسم القطعة</label><input id="wantName" type="text" list="wantItems" autocomplete="off" onchange="onWantName()"><datalist id="wantItems"></datalist></div>
+        <div class="field"><label for="wantNumber">رقم القطعة (اختياري)</label><input id="wantNumber" type="text" autocomplete="off"></div>
+        <div class="field"><label for="wantModel">موديل السيارة (اختياري)</label><input id="wantModel" type="text" autocomplete="off"></div>
+        <div class="field"><label for="wantQty">الكمية</label><input id="wantQty" type="number" inputmode="decimal" min="1" value="1"></div>
+        <div class="field"><label for="wantContact">العميل</label><select id="wantContact" onchange="showWantWho()"></select></div>
+        <div class="field" id="wantWhoField"><label for="wantWho">الاسم أو رقم الموبايل (اختياري)</label><input id="wantWho" type="text" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label for="wantNote">ملاحظة (اختياري)</label><input id="wantNote" type="text" maxlength="200" autocomplete="off"></div>
+        <div class="actions"><button type="button" class="btn btn-primary" onclick="saveWant()">حفظ</button><button type="button" class="btn btn-dark" id="wantCancel" onclick="clearWant()" hidden>إلغاء التعديل</button></div>
+      </div>
+    </div>
+    <div class="box">
+      <div class="box-head"><h2>القطع المسجلة</h2><button type="button" class="btn btn-dark btn-sm" onclick="printWants()">طباعة</button></div>
+      <div class="contact-filters"><input id="wantSearch" type="search" autocomplete="off" aria-label="بحث في القطع المطلوبة" placeholder="ابحث بالقطعة أو الرقم أو العميل..." oninput="renderWantList()"></div>
+      <div class="count-tabs" id="wantTabs" role="group" aria-label="القطع المعروضة"><button type="button" data-want-tab="open"></button><button type="button" data-want-tab="here"></button><button type="button" data-want-tab="top"></button><button type="button" data-want-tab="done"></button></div>
+      <div id="wantList"></div>
     </div>
   </section>
 
@@ -1305,7 +1329,7 @@ function load(){
   data.items=(data.items||[]).map(item=>({...item,itemNumber:item.itemNumber||`ITM-${String(item.id).padStart(4,'0')}`,code:!item.code||item.code===legacyBarcodeForItemId(item.id)?barcodeForItemId(item.id):item.code}));
   return completeDb(data);
 }
-function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash','counts','countDraft','auditOk','changes','cheques'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
+function completeDb(data){['purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash','counts','countDraft','auditOk','changes','cheques','wants'].forEach(key=>{if(!Array.isArray(data[key]))data[key]=[]});return data}
 function save(){
   try{vault.setItem(DB,JSON.stringify(db))}
   catch(error){notify('تعذر حفظ البيانات: مساحة التخزين في المتصفح ممتلئة أو غير متاحة. صدّر نسخة Excel الآن قبل إغلاق الصفحة.')}
@@ -2305,7 +2329,7 @@ function mergeFields(base,local,remote,addQty){
 }
 const recordKey=record=>record.id??record.dateKey;
 // سلة المحذوفات: القوائم التي تنتقل إليها، وما فيها أصناف منها
-const TRASH_KINDS=['items','contacts','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','imports','papers','counts','cheques'],TRASH_BILLS=['invoices','purchases','quotes'];
+const TRASH_KINDS=['items','contacts','invoices','purchases','vouchers','collections','expenses','cashMoves','quotes','orders','imports','papers','counts','cheques','wants'],TRASH_BILLS=['invoices','purchases','quotes'];
 const TRASH_NOTE='\n\nسينتقل إلى «سلة المحذوفات» في صفحة الضبط، ويمكنك إرجاعه منها.',TRASH_DONE='تم الحذف. تجده في «سلة المحذوفات» في صفحة الضبط';
 function mergeData(base,local,remote){
   base=completeDb(structuredClone(base));local=completeDb(structuredClone(local));remote=completeDb(structuredClone(remote));
@@ -2327,7 +2351,7 @@ function mergeData(base,local,remote){
   const moved=(name,id)=>maps[name].get(id)??maps[name].get(Number(id))??id;
   const refs={customerId:'contacts',supplierId:'contacts',contactId:'contacts',itemId:'items',returnSourceInvoiceId:'invoices',sourceInvoiceId:'invoices',postedInvoiceId:'invoices',returnPurchaseId:'purchases',orderId:'orders',transitId:'transit',importId:'imports'};
   const fix=record=>{Object.keys(refs).forEach(key=>{if(record[key])record[key]=moved(refs[key],record[key])});[record.items,record.transit,record.orders].filter(Array.isArray).forEach(list=>list.forEach(fix))};
-  ['invoices','purchases','vouchers','collections','papers','quotes','orders','transit','imports','counts','countDraft','cheques'].forEach(name=>(local[name]||[]).forEach(fix));
+  ['invoices','purchases','vouchers','collections','papers','quotes','orders','transit','imports','counts','countDraft','cheques','wants'].forEach(name=>(local[name]||[]).forEach(fix));
   local.trash.forEach(entry=>{fix(entry.record);fix(entry);(entry.stock||[]).forEach(fix)});
   Object.entries(maps).forEach(([name,map])=>{
     local[name]=(local[name]||[]).filter(record=>!record.twin);
@@ -2368,7 +2392,7 @@ function mergeData(base,local,remote){
   out.transit.forEach(({orderId})=>{if(!ordersNow.has(orderId)&&ordersOld.has(orderId)){ordersNow.set(orderId,ordersOld.get(orderId));out.orders.push(ordersOld.get(orderId))}});
   // عميل حُذف على جهاز وله حركة جديدة على الآخر: يرجع
   const known=index(out.contacts),old=index(base.contacts);
-  ['invoices','purchases','vouchers','collections','papers','quotes','orders','imports','cheques'].forEach(name=>(out[name]||[]).forEach(record=>{
+  ['invoices','purchases','vouchers','collections','papers','quotes','orders','imports','cheques','wants'].forEach(name=>(out[name]||[]).forEach(record=>{
     const id=Number(record.customerId??record.supplierId??record.contactId);
     if(id&&!known.has(id)&&old.has(id)){known.set(id,old.get(id));out.contacts.push(old.get(id))}
   }));
@@ -2404,7 +2428,7 @@ function mergeData(base,local,remote){
    مفتاح الويب التالي معرّف للمشروع وليس سرًا. الحماية من قواعد قاعدة البيانات: لا يقرأ ولا يكتب إلا حساب المالك.
    كل سجل يُحفظ وحده، ورقم النسخة rev يزيد واحدًا مع كل إرسال، والقاعدة ترفض الإرسال المبني على نسخة قديمة. */
 const SERVER={key:'AIzaSyAVPORgCYj8YRZrGYp3QSWohqizaiPXIco',db:'https://marko-6a429-default-rtdb.firebaseio.com'};
-const SERVER_LISTS=['items','contacts','invoices','vouchers','collections','purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash','counts','countDraft','auditOk','changes','cheques'];
+const SERVER_LISTS=['items','contacts','invoices','vouchers','collections','purchases','expenses','cashMoves','cashDays','papers','quotes','orders','transit','imports','trash','counts','countDraft','auditOk','changes','cheques','wants'];
 const SERVER_BACKUP='accounting_server_backup';
 const isServer=()=>getSync()?.kind==='server';
 let serverSession={refresh:'',token:'',until:0};
@@ -3754,7 +3778,7 @@ function printReport(mono,type='',range=null){
 const PAGE_RENDER={
   dashboard:()=>renderDashboard(),invoices:()=>{showReturnFields();renderSelects();renderInvoiceDraft()},quotes:()=>renderQuotes(),purchases:()=>renderPurchases(),orders:()=>renderOrders(),transit:()=>renderOrders(),imports:()=>renderImports(),
   credit:()=>renderCredit(),remind:()=>renderRemind(),vouchers:()=>renderVouchers(),expenses:()=>renderExpenses(),cash:()=>renderCash(),statement:()=>renderStatement(),inventory:()=>renderItems(),barcode:()=>renderLabels(),
-  movement:()=>renderMovement(),reports:()=>renderReports(),years:()=>renderYears(),contacts:()=>renderContacts(),stocktake:()=>renderStocktake(),audit:()=>renderAudit(),cheques:()=>renderCheques(),catalog:()=>renderCatalog(),prices:()=>renderPrices(),slow:()=>renderSlow(),clients:()=>renderClients(),changes:()=>renderChanges(),suggest:()=>renderSuggest()
+  movement:()=>renderMovement(),reports:()=>renderReports(),years:()=>renderYears(),contacts:()=>renderContacts(),stocktake:()=>renderStocktake(),audit:()=>renderAudit(),cheques:()=>renderCheques(),catalog:()=>renderCatalog(),prices:()=>renderPrices(),slow:()=>renderSlow(),clients:()=>renderClients(),changes:()=>renderChanges(),suggest:()=>renderSuggest(),wants:()=>renderWants()
 },stalePages=new Set();
 function freshPage(id){if(stalePages.delete(id))PAGE_RENDER[id]()}
 function renderAll(){
@@ -3796,6 +3820,8 @@ function dashAlerts(debtors){
   if(over.length&&opt('aLimit'))alerts.push(['bad',`عملاء تعدوا حد المديونية: ${over.length}`,'عرض المديونية',"goPage('credit')"]);
   const due=db.cheques.length&&opt('aCheque')?chequeRows().filter(row=>row.near):[];
   if(due.length)alerts.push([due.some(row=>row.late)?'bad':'warn',`شيكات حان موعدها أو قرب: ${due.length}، بإجمالي ${money(due.reduce((n,row)=>n+row.cheque.amount,0))}`,'عرض الشيكات',"goPage('cheques')"]);
+  const came=opt('aWant')?wantRows().filter(row=>row.state==='here').length:0;
+  if(came)alerts.push(['warn',`قطع مطلوبة وصلت ولم يُبلّغ أصحابها: ${came}`,'عرض القطع',"wantTab='here';goPage('wants');renderWantList()"]);
   if(quiet.length&&opt('aQuiet'))alerts.push(['warn',`عملاء عليهم مديونية بدون أي حركة منذ ${dayWord(opt('quietDays'))}: ${quiet.length}، بإجمالي ${money(quiet.reduce((n,c)=>n+c.balance,0))}`,'عرض المديونية',"goPage('credit')"]);
   if(auditBad)alerts.push(['bad',`أخطاء تحتاج مراجعة في الحسابات: ${auditBad}`,'فحص الحسابات',"goPage('audit')"]);
   if(db.cashStart&&opt('aCash')){
@@ -3812,8 +3838,9 @@ function dashTopItems(invoices){
 }
 function dashSections(){
   const count=(list,word)=>`${list.length.toLocaleString('en-US')} ${word}`,drawer=cashNow();
+  const wantsHere=wantRows().filter(row=>row.state==='here').length;
   const openNow=db.cheques.length?chequeRows().filter(row=>row.state==='open').length:0;
-  const notes={cheques:openNow?`لم تُحصّل: ${openNow}`:'المواعيد والتحصيل',catalog:'صور الأصناف وأسعارها',prices:'رفع أو خفض مجموعة أصناف',slow:'أصناف لا تُباع',clients:'المشتريات والربح والسداد',years:'كل سنة بتقاريرها',changes:'ماذا تغيّر ومتى',suggest:'ما سينفد وكم تطلب منه',stocktake:db.countDraft.length?`عد مفتوح: ${db.countDraft.length}`:db.counts.length?`آخر جرد ${docDate(lastCount())}`:'عد البضاعة ومقارنتها',audit:auditBad===null?'اكتشاف الأخطاء':auditBad?`أخطاء: ${auditBad}`:'لا توجد أخطاء',imports:`لم تصل: ${db.imports.filter(bill=>impState(bill)!=='done').length}`,invoices:count(db.invoices.filter(inThisYear),'فاتورة'),quotes:`لم تُرحّل: ${openQuotes().length}`,purchases:count(db.purchases.filter(inThisYear),'فاتورة'),orders:`مطلوب شراؤه: ${orderRows().filter(row=>row.left>0).length}`,transit:`أصناف: ${transitRows().filter(row=>row.left+row.draft>0).length}`,credit:'المديونية والتحصيل',remind:remindList().length?`مطلوب الآن: ${remindList().length}`:'رسائل واتساب للعملاء',vouchers:count(db.vouchers.filter(inThisYear),'سند'),expenses:count(db.expenses.filter(inThisYear),'مصروف'),cash:drawer===null?'لم تبدأ بعد':'الموجود وجرد آخر اليوم',statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),movement:'الناقص والأكثر ربحًا',barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),admin:'التحكم في البرنامج',reports:'المبيعات والأرباح'};
+  const notes={cheques:openNow?`لم تُحصّل: ${openNow}`:'المواعيد والتحصيل',catalog:'صور الأصناف وأسعارها',prices:'رفع أو خفض مجموعة أصناف',slow:'أصناف لا تُباع',clients:'المشتريات والربح والسداد',years:'كل سنة بتقاريرها',changes:'ماذا تغيّر ومتى',suggest:'ما سينفد وكم تطلب منه',wants:wantsHere?`وصلت: ${wantsHere}`:'طلبها العملاء ولم تكن عندك',stocktake:db.countDraft.length?`عد مفتوح: ${db.countDraft.length}`:db.counts.length?`آخر جرد ${docDate(lastCount())}`:'عد البضاعة ومقارنتها',audit:auditBad===null?'اكتشاف الأخطاء':auditBad?`أخطاء: ${auditBad}`:'لا توجد أخطاء',imports:`لم تصل: ${db.imports.filter(bill=>impState(bill)!=='done').length}`,invoices:count(db.invoices.filter(inThisYear),'فاتورة'),quotes:`لم تُرحّل: ${openQuotes().length}`,purchases:count(db.purchases.filter(inThisYear),'فاتورة'),orders:`مطلوب شراؤه: ${orderRows().filter(row=>row.left>0).length}`,transit:`أصناف: ${transitRows().filter(row=>row.left+row.draft>0).length}`,credit:'المديونية والتحصيل',remind:remindList().length?`مطلوب الآن: ${remindList().length}`:'رسائل واتساب للعملاء',vouchers:count(db.vouchers.filter(inThisYear),'سند'),expenses:count(db.expenses.filter(inThisYear),'مصروف'),cash:drawer===null?'لم تبدأ بعد':'الموجود وجرد آخر اليوم',statement:'لكل عميل أو مورد',inventory:count(db.items,'صنف'),movement:'الناقص والأكثر ربحًا',barcode:'طباعة وقراءة',contacts:count(db.contacts,'اسم'),admin:'التحكم في البرنامج',reports:'المبيعات والأرباح'};
   document.getElementById('dashSections').innerHTML=[...document.querySelectorAll('.nav-btn')].filter(button=>button.dataset.page!=='dashboard'&&!pageHidden(button.dataset.page)).map(button=>`<button type="button" onclick="goPage('${button.dataset.page}')"><svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[button.dataset.page]||''}</svg><span><strong>${button.textContent.trim()}</strong><small>${pageClosed(button.dataset.page)?'تفتح بكلمة السر':notes[button.dataset.page]||''}</small></span></button>`).join('');
 }
 function dashSystem(){
@@ -4130,6 +4157,7 @@ const NAV_ICONS={
   imports:'<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   stocktake:'<path d="M9 4h6v3H9zM15 5h4v16H5V5h4M8 12l2 2 3-3M8 18h8M15 13h1"/>',
   changes:'<path d="M4 12a8 8 0 1 0 2.500-5.800M4 4v4h4M12 8v4l3 2"/>',
+  wants:'<path d="M4 5h16v12H9l-5 3zM12 8v3M12 13.500v.500"/>',
   suggest:'<path d="M9 18h6M10 21h4M8 15a6 6 0 1 1 8 0v1H8z"/>',
   audit:'<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4"/>',
   years:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
@@ -6713,6 +6741,7 @@ function renderInvoiceHints(item){
   }
   const query=normalizeSearch(pageField('invoiceItemSearch').value),offers=item?swapsOf(item).filter(sellable).map(other=>({item:other,of:item})):query?swapsFor(db.items.filter(other=>itemHas(other,query))):[];
   offers.slice(0,4).forEach(({item:other,of})=>lines.push(`<span>${sellable(of)?'بديل':`رصيد «${e(of.name)}» صفر، والبديل`}: <strong>${e(other.name)}</strong> <bdi dir="ltr">${e(productNumber(other))}</bdi></span><span>المتاح ${other.qty}، ${money(priceFor(other,pageField('invoiceCustomer').value))}</span><button type="button" class="btn btn-dark btn-sm" onclick="pickReturnItem(${other.id})">اختيار</button>`));
+  if(!item&&query&&!db.items.some(other=>sellable(other)&&itemHas(other,query)))lines.push('<span>القطعة غير موجودة في المخزن.</span><button type="button" class="btn btn-dark btn-sm" onclick="wantFromSale()">تسجيلها كقطعة مطلوبة</button>');
   box.innerHTML=lines.map(line=>`<div class="hint-line">${line}</div>`).join('');
 }
 /* ===== الشيكات =====
@@ -6976,6 +7005,110 @@ function catalogPdf(){return catalogRun(async doc=>{
   if(navigator.share&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});return}catch(error){if(error.name==='AbortError')return}}
   downloadFile(file);notify('تم تنزيل الكتالوج بصيغة PDF');
 })}
+/* ===== القطع المطلوبة =====
+   db.wants: {id,name,number,model,qty,contactId|0,who,note,had,done}. had رصيدها وقت التسجيل.
+   «وصلت» تُحسب من المخزن: دخلت كمية جديدة أو أصبح الموجود يكفي. المطابقة بأي رقم للصنف، أو بالاسم لو بدون رقم */
+let wantTab='open',wantEditing='';
+const wantCode=text=>normalizeSearch(text).replace(/[^\p{L}\p{N}]/gu,'');
+const wantName=want=>[want.name,want.model,want.number&&`رقم ${isolated(want.number)}`].filter(Boolean).join('، ');
+const wantWho=want=>want.contactId?contactName(want.contactId):want.who||'';
+const wantKey=want=>want.number?`#${wantCode(want.number)}`:`${wantCode(want.name)}|${wantCode(want.model||'')}`;
+function wantFinder(){
+  const codes=new Map(),names=new Map(),add=(map,key,item)=>{if(key)map.has(key)?map.get(key).add(item):map.set(key,new Set([item]))};
+  db.items.forEach(item=>{[productNumber(item),item.number2,item.code,...(item.altCodes||[])].forEach(code=>add(codes,wantCode(code||''),item));add(names,wantCode(item.name),item)});
+  return want=>want.number?[...codes.get(wantCode(want.number))||[]]:[...names.get(wantCode(want.name))||[]].filter(item=>!want.model||!item.model||wantCode(item.model).includes(wantCode(want.model))||wantCode(want.model).includes(wantCode(item.model)));
+}
+const stockOf=items=>round2(items.reduce((sum,item)=>sum+Math.max(0,Number(item.qty||0)),0));
+function wantRows(){
+  if(!db.wants.length)return [];
+  const find=wantFinder();
+  return db.wants.map(want=>{const items=find(want),stock=stockOf(items);return {want,items,stock,state:want.done?'done':stock>0&&(stock>=want.qty||stock>want.had)?'here':'open'}});
+}
+function renderWants(){
+  const select=pageField('wantContact'),was=select.value,list=db.contacts.filter(c=>c.type==='customer');
+  if(wantEditing&&!db.wants.some(want=>want.id===wantEditing))clearWant();
+  select.innerHTML='<option value="">غير مسجل</option>'+list.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');select.value=list.some(c=>String(c.id)===was)?was:'';
+  pageField('wantItems').innerHTML=db.items.map(item=>`<option value="${escapeHtml(orderItemText(item))}"></option>`).join('');
+  showWantWho();renderWantList();
+}
+function showWantWho(){pageField('wantWhoField').hidden=Boolean(pageField('wantContact').value)}
+function onWantName(){
+  const text=pageField('wantName').value,item=text.includes(' — ')&&db.items.find(entry=>orderItemText(entry)===text);if(!item)return;
+  pageField('wantName').value=item.name;pageField('wantNumber').value=productNumber(item);pageField('wantModel').value=item.model||'';pageField('wantQty').focus();
+}
+function clearWant(){wantEditing='';['wantName','wantNumber','wantModel','wantContact','wantWho','wantNote'].forEach(id=>{pageField(id).value='';pageField(id).dispatchEvent(new Event('change'))});pageField('wantQty').value='1';pageField('wantTitle').textContent='قطعة مطلوبة';pageField('wantCancel').hidden=true;typedSinceSave=false}
+function saveWant(){
+  const value=id=>pageField(id).value.trim(),contactId=Number(value('wantContact')),values={name:value('wantName'),number:value('wantNumber'),model:value('wantModel'),qty:round2(value('wantQty')||0),contactId,who:contactId?'':value('wantWho'),note:value('wantNote')};
+  if(!values.name&&!values.number){pageField('wantName').focus();return notify('اكتب اسم القطعة أو رقمها')}
+  if(!(values.qty>0)){pageField('wantQty').focus();return notify('أدخل كمية أكبر من صفر')}
+  const found=wantFinder()(values),stock=stockOf(found),old=db.wants.find(want=>want.id===wantEditing);
+  if(!values.name)values.name=found[0]?.name||'';
+  if(!old&&stock>=values.qty)return notify(`القطعة موجودة في المخزن: ${found.find(sellable).name}، المتاح ${stock}`);
+  if((contactId||values.who)&&db.wants.some(want=>want!==old&&!want.done&&wantKey(want)===wantKey(values)&&want.contactId===contactId&&want.who===values.who))return notify('هذه القطعة مسجلة من قبل لنفس العميل');
+  if(old)Object.assign(old,values,wantKey(old)===wantKey(values)?{}:{had:stock});
+  else db.wants.push({id:`w-${Date.now().toString(36)}${Math.random().toString(36).slice(2,7)}`,...stamp(),...values,had:stock});
+  clearWant();if(!old)wantTab='open';save();notify(old?'تم حفظ التعديل':'تم تسجيل القطعة');
+}
+function editWant(id){
+  const want=db.wants.find(entry=>entry.id===id);if(!want)return;
+  wantEditing=id;Object.entries({wantName:want.name,wantNumber:want.number,wantModel:want.model,wantQty:want.qty,wantContact:want.contactId||'',wantWho:want.who,wantNote:want.note}).forEach(([field,value])=>pageField(field).value=String(value||''));
+  showWantWho();pageField('wantTitle').textContent='تعديل القطعة المطلوبة';pageField('wantCancel').hidden=false;pageField('wantTitle').scrollIntoView({block:'center'});
+}
+function finishWant(id,done){const want=db.wants.find(entry=>entry.id===id);if(!want)return;if(done)want.done=localDateKey();else{delete want.done;want.had=stockOf(wantFinder()(want));wantTab='open'}save();notify(done?'تم نقلها إلى «انتهت»':'القطعة في الانتظار مرة أخرى')}
+async function deleteWant(id){
+  const want=db.wants.find(entry=>entry.id===id);if(!want||!await ask(`حذف القطعة المطلوبة «${wantName(want)}»؟${TRASH_NOTE}`))return;
+  const now=db.wants.find(entry=>entry.id===id);if(!now)return;toTrash('wants',now);db.wants=db.wants.filter(entry=>entry!==now);save();notify(TRASH_DONE);
+}
+// تفتح المحادثة فقط، بدون كتابة رسالة
+function wantChat(id){
+  const want=db.wants.find(entry=>entry.id===id);if(!want)return;const contact=db.contacts.find(c=>c.id===want.contactId),number=whatsNumber(contact?contact.phone:want.who);
+  if(number)openChat(number);else notify(contact?`لا يوجد رقم واتساب مسجل لـ «${contact.name}»`:'لا يوجد رقم موبايل مسجل لهذا الطلب');
+}
+function wantToOrder(id){
+  if(pageClosed('orders'))return askPage(`«${pageName('orders')}» تفتح ${pageKey()}`,()=>wantToOrder(id),true);
+  const top=id.startsWith('top:')&&wantTop().find(row=>row.key===id.slice(4)),want=top?top.want:db.wants.find(entry=>entry.id===id);if(!want)return;
+  freshPage('orders');const who=orderField('orderCustomer'),target=!top&&want.contactId?String(want.contactId):'own';
+  if(orderEditing||orderDraft.length&&who.value!==target)return notify('عندك طلبية مفتوحة في صفحة «الطلبيات». احفظها أو ألغها أولًا.');
+  const item=wantFinder()(want)[0];
+  putOrderLine(orderDraft,{itemName:want.name||want.number,itemNumber:want.number||(item?productNumber(item):''),itemModel:want.model||item?.model||'',qty:top?top.qty:want.qty,...orderPrices(round2(item?.cost||0),'',Number(item?.price||0))});
+  who.value=target;goPage('orders');renderOrders();typedSinceSave=true;orderField('orderFormTitle').scrollIntoView({block:'start'});notify('تم نقل القطعة. راجع الطلبية ثم احفظها.');
+}
+// من فاتورة البيع: ما كُتب في البحث يُنقل هنا مع العميل، والفاتورة تبقى كما هي
+function wantFromSale(){
+  const text=pageField('invoiceItemSearch').value.trim(),who=pageField('invoiceCustomer').value,same=db.items.filter(item=>itemHas(item,normalizeSearch(text)));
+  freshPage('wants');clearWant();
+  if(same.length===1){pageField('wantName').value=same[0].name;pageField('wantNumber').value=productNumber(same[0]);pageField('wantModel').value=same[0].model||''}
+  else pageField(/\d/.test(text)&&!/[\u0600-\u06ff]/.test(text)?'wantNumber':'wantName').value=text;
+  pageField('wantContact').value=who;pageField('wantContact').dispatchEvent(new Event('change'));showWantWho();goPage('wants');typedSinceSave=true;pageField(pageField('wantName').value?'wantQty':'wantName').focus();
+}
+// الأكثر طلبًا: كل الطلبات المسجلة، حتى التي انتهت
+function wantTop(){
+  const rows=new Map();
+  db.wants.forEach(want=>{const key=wantKey(want),row=rows.get(key)||{key,want,times:0,qty:0,people:new Set(),last:''};row.times++;row.qty=round2(row.qty+want.qty);if(wantWho(want))row.people.add(wantWho(want));if((entryDateKey(want)||'')>=row.last){row.last=entryDateKey(want)||'';if(want.name)row.want=want}rows.set(key,row)});
+  return [...rows.values()].sort((a,b)=>b.times-a.times||b.qty-a.qty);
+}
+function foundWants(){
+  const query=normalizeSearch(pageField('wantSearch').value),has=(want,more='')=>normalizeSearch(`${want.name} ${want.number} ${want.model} ${want.note} ${more}`).includes(query);
+  return wantTab==='top'?wantTop().filter(row=>has(row.want,[...row.people].join(' '))):wantRows().filter(row=>row.state===wantTab&&has(row.want,wantWho(row.want))).sort((a,b)=>(entryDateKey(b.want)||'').localeCompare(entryDateKey(a.want)||'')||b.want.id.localeCompare(a.want.id));
+}
+const wantPeople=row=>row.people.size?`، ${[...row.people].slice(0,3).join('، ')}${row.people.size>3?` و${row.people.size-3} غيرهم`:''}`:'';
+function renderWantList(){
+  const rows=wantRows(),names={open:'مطلوبة',here:'وصلت',done:'انتهت'},list=foundWants(),e=escapeHtml,ordered=new Map();
+  pageField('wantTabs').querySelectorAll('button').forEach(button=>{const tab=button.dataset.wantTab;button.textContent=tab==='top'?'الأكثر طلبًا':`${names[tab]} (${rows.filter(row=>row.state===tab).length})`;button.setAttribute('aria-pressed',String(tab===wantTab))});
+  if(wantTab==='open')db.orders.forEach(order=>order.items.forEach(line=>ordered.set(wantKey({name:line.itemName,number:line.itemNumber||'',model:line.itemModel||''}),order)));
+  pageField('wantList').innerHTML=list.slice(0,200).map(row=>{
+    const want=row.want,button=(run,text,kind='dark',id=want.id)=>`<button type="button" class="btn btn-${kind} btn-sm" onclick="${run}">${text}</button>`,title=`<strong>${e(want.name||want.number)}</strong>`,part=[want.number&&want.name?`<bdi dir="ltr">${e(want.number)}</bdi>`:'',e(want.model||'')].filter(Boolean).join('، ');
+    if(wantTab==='top')return `<div class="quote-row"><div class="quote-info">${title}${part?`<small>${part}</small>`:''}<small>آخر طلب ${docDate({dateKey:row.last})}${e(wantPeople(row))}</small></div><strong class="quote-total">عدد المرات ${row.times}، الكمية ${row.qty}</strong><div class="actions">${button(`wantToOrder('${e(`top:${row.key}`)}')`,'نقل لطلبية')}</div></div>`;
+    const order=ordered.get(wantKey(want)),moved=order&&(entryDateKey(order)||'')>=(entryDateKey(want)||''),call=name=>`${name}('${e(want.id)}')`;
+    return `<div class="quote-row"><div class="quote-info">${title}${part?`<small>${part}</small>`:''}<small>${docDate(want)}${wantWho(want)?`، ${e(wantWho(want))}`:''}${want.note?`، ${e(want.note)}`:''}</small>${row.state!=='done'&&row.stock>0?`<span class="badge ${row.state==='here'?'good':'credit'}">المتاح ${row.stock}</span>`:''}${moved?`<span class="badge cash">في الطلبية ${orderNumber(order)}</span>`:''}</div><strong class="quote-total">الكمية ${want.qty}</strong><div class="actions">${row.state==='here'?button(call('wantChat'),'واتساب','success')+button(`finishWant('${e(want.id)}',true)`,'تم إبلاغه','primary'):row.state==='open'?button(call('wantToOrder'),'نقل لطلبية')+button(`finishWant('${e(want.id)}',true)`,'لم تعد مطلوبة'):button(`finishWant('${e(want.id)}',false)`,'إعادة للمطلوبة')}${row.state==='done'?'':button(call('editWant'),'تعديل')}${button(call('deleteWant'),'حذف','danger')}</div></div>`;
+  }).join('')||`<div class="empty">${db.wants.length?'لا توجد قطع هنا':'لا توجد قطع مسجلة'}</div>`;
+}
+pageField('wantTabs').addEventListener('click',event=>{const tab=event.target.dataset.wantTab;if(tab){wantTab=tab;renderWantList()}});
+function printWants(){
+  const list=foundWants(),e=escapeHtml,cells=want=>`<td>${e(want.name||'-')}</td><td><bdi dir="ltr">${e(want.number||'-')}</bdi></td><td>${e(want.model||'-')}</td>`;if(!list.length)return notify('لا توجد قطع للطباعة');
+  const top=wantTab==='top';
+  printSheet(top?'القطع الأكثر طلبًا':'القطع المطلوبة',`العدد: ${list.length}`,`<table><thead><tr><th>القطعة</th><th>الرقم</th><th>الموديل</th>${top?'<th>عدد المرات</th><th>الكمية</th><th>آخر طلب</th>':'<th>الكمية</th><th>العميل</th><th>التاريخ</th><th>ملاحظة</th>'}</tr></thead><tbody>${list.map(row=>`<tr>${cells(row.want)}${top?`<td>${row.times}</td><td>${row.qty}</td><td>${docDate({dateKey:row.last})}</td>`:`<td>${row.want.qty}</td><td>${e(wantWho(row.want)||'-')}</td><td>${docDate(row.want)}</td><td>${e(row.want.note||'-')}</td>`}</tr>`).join('')}</tbody></table>`);
+}
 function printAudit(){
   const {shown,bad,warn}=auditSplit();
   printSheet('فحص الحسابات',`${docDate(stamp())}، أخطاء: ${bad}، للمراجعة: ${warn}`,`<table><tbody>${auditFigures().map(([name,value])=>`<tr><td>${name}</td><td>${value}</td></tr>`).join('')}</tbody></table>${shown.map(({title,rows})=>`<h2>${title} (${rows.length})</h2><table><tbody>${rows.map(row=>`<tr><td>${escapeHtml(row.text)}</td><td>${escapeHtml(row.sub)}</td></tr>`).join('')}</tbody></table>`).join('')}`);
@@ -7012,6 +7145,7 @@ function trashText({kind,record:r}){
     imports:()=>[`فاتورة استيراد ${impNumber(r)} — ${party()}`,`${docDate(r)}، ${bill()}`],
     counts:()=>['جرد المخزن',`${docDate(r)}، أصناف بها فرق: ${r.items.filter(line=>line.qty).length}`,countValue(r)],
     cheques:()=>[`شيك ${r.type==='in'?'من':'إلى'} ${party()}`,chequeText(r),r.amount],
+    wants:()=>[`قطعة مطلوبة: ${wantName(r)}`,[wantWho(r),`الكمية ${r.qty}`].filter(Boolean).join('، ')],
     papers:()=>[`فاتورة ورق — ${party()}`,`${docDate(r)}${r.number?`، رقم ${r.number}`:''}`,r.total]
   })[kind]();
   return {title,sub,value:amount?money(amount):''};
@@ -7281,8 +7415,8 @@ function backupSheets(db,when){
     table('ملخص',['البيان','القيمة'],[['وقت النسخة',when],['عدد الأصناف',db.items.length],['عدد العملاء والموردين',db.contacts.length],['عدد فواتير البيع والمرتجعات',db.invoices.length],['عدد فواتير الشراء',db.purchases.length],['صافي المبيعات',cash(sum(db.invoices,i=>i.total))],['مستحق لنا على العملاء',cash(owed('customer'))],['مستحق علينا للموردين',cash(owed('supplier'))],['قيمة المخزون بالتكلفة',cash(sum(db.items,i=>i.qty*i.cost))]],[210,150]),
     table('الفواتير',['رقم الفاتورة','التاريخ','العميل','نوع الحركة','طريقة الدفع','اسم الصنف','رقم الصنف','الباركود','موديل السيارة','الكمية','سعر القطعة','إجمالي الصنف','المدفوع عند البيع','المتبقي'],sales,[115,80,140,130,80,170,100,90,140,60,85,95,110,85]),
     table('المشتريات',['رقم الفاتورة','رقم فاتورة المورد','التاريخ','المورد','اسم الصنف','رقم الصنف','موديل السيارة','الكمية','سعر الشراء','إجمالي الصنف','المدفوع عند الشراء','المتبقي'],bought,[115,115,80,140,170,100,140,60,85,95,120,85]),
-    table('الأصناف',['رقم الصنف','اسم الصنف','موديل السيارة','الباركود','الكمية','سعر التكلفة','سعر البيع','باركود المصنع','الرقم الثاني'],db.items.map(i=>[number(i),i.name,i.model||'',i.code||'',Number(i.qty||0),cash(i.cost),cash(i.price),(i.altCodes||[]).join('، '),i.number2||'']),[100,180,150,90,70,90,90,140,100]),
-    table('العملاء والموردين',['الرقم','الاسم','النوع','الهاتف','العنوان','الرصيد'],db.contacts.map(c=>[c.id,c.name,c.type==='customer'?'عميل':'مورد',c.phone||'',c.address||'',cash(balance(c))]),[60,170,70,110,200,100]),
+    table('الأصناف',['رقم الصنف','اسم الصنف','موديل السيارة','الباركود','الكمية','سعر التكلفة','سعر البيع','باركود المصنع','الرقم الثاني','سعر الجملة','مكان التخزين','القطع البديلة'],db.items.map(i=>[number(i),i.name,i.model||'',i.code||'',Number(i.qty||0),cash(i.cost),cash(i.price),(i.altCodes||[]).join('، '),i.number2||'',i.wholesale?cash(i.wholesale):'',i.place||'',i.swap?db.items.filter(x=>x!==i&&x.swap===i.swap).map(number).join('، '):'']),[100,180,150,90,70,90,90,140,100,90,120,180]),
+    table('العملاء والموردين',['الرقم','الاسم','النوع','الهاتف','العنوان','الرصيد','سعر البيع له'],db.contacts.map(c=>[c.id,c.name,c.type==='customer'?'عميل':'مورد',c.phone||'',c.address||'',cash(balance(c)),c.type!=='customer'?'':c.tier==='wholesale'?'جملة':'قطاعي']),[60,170,70,110,200,100,90]),
     table('السندات',['الرقم','التاريخ','الطرف','النوع','المبلغ','الوسيلة','البيان'],db.vouchers.map(v=>[v.id,date(v),party(v.contactId),v.type==='receipt'?'قبض':'صرف',cash(v.amount),channel(v),(v.note||'')+(v.fx?' ('+v.fx.amount+' يوان بسعر '+v.fx.rate+')':'')]),[60,80,170,60,95,110,200]),
     table('التحصيلات',['الرقم','التاريخ','العميل','المبلغ','الوسيلة'],db.collections.map(c=>[c.id,date(c),party(c.customerId),cash(c.amount),channel(c)]),[60,80,170,95,110]),
     table('المصروفات',['الرقم','التاريخ','البند','المبلغ','الوسيلة','البيان'],[...db.expenses.map(x=>[x.id,date(x),x.category,cash(x.amount),channel(x),x.note||'']),total(['الإجمالي','','',cash(sum(db.expenses,x=>x.amount)),'',''])],[70,80,150,95,110,220]),
@@ -7291,6 +7425,9 @@ function backupSheets(db,when){
     table('الفواتير المبدئية',['الرقم','التاريخ','العميل','اسم الصنف','رقم الصنف','الكمية','السعر','الإجمالي','الحالة'],quoted,[120,80,170,170,100,60,85,95,140]),
     table('الطلبيات',['الرقم','التاريخ','لمن','اسم الصنف','رقم الصنف','موديل السيارة','المطلوب','تم شراؤه','وصل','سعر الشراء','عملة الشراء','سعر البيع','ملاحظات'],(db.orders||[]).flatMap(o=>o.items.map(l=>{const t=(db.transit||[]).filter(x=>x.orderId===o.id&&x.lineId===l.id),ids=t.map(x=>x.id);return ['ORD-'+String(o.id).padStart(3,'0'),date(o),o.customerId?party(o.customerId):'طلبية لي',l.itemName,l.itemNumber||'',l.itemModel||'',l.qty,sum(t,x=>x.qty),sum(db.purchases.flatMap(p=>p.items||[]).flatMap(p=>p.transit||[]).filter(p=>ids.includes(p.transitId)),p=>p.qty),l.cost?cash(l.cost):'',l.cost?(l.currency?'يوان':'جنيه'):'',l.price?cash(l.price):'',o.note||'']})),[80,80,170,170,100,140,70,70,60,90,80,90,200]),
     table('فواتير الورق',['التاريخ','العميل','الرقم','المبلغ','ملاحظات','عدد الصور'],db.papers.map(p=>[date(p),party(p.customerId)==='غير محدد'?p.name||'غير محدد':party(p.customerId),p.number||'',cash(p.total),p.note||'',(p.photos||[]).length]),[80,170,90,95,220,80]),
+    table('الشيكات',['الاستحقاق','الاسم','النوع','رقم الشيك','البنك','المبلغ','الحالة','رقم السند','ملاحظة'],(db.cheques||[]).map(c=>{const v=db.vouchers.find(x=>x.chequeId===c.id);return [date({dateKey:c.due}),party(c.contactId),c.type==='in'?'من عميل':'لمورد',c.number||'',c.bank||'',cash(c.amount),v?(c.type==='in'?'تم التحصيل':'تم الصرف'):c.back?'رجع':'لم يُحصّل',v?v.id:'',c.note||'']}),[80,170,80,110,120,95,90,80,200]),
+    table('القطع المطلوبة',['التاريخ','اسم القطعة','رقم القطعة','موديل السيارة','الكمية','العميل','الحالة','ملاحظة'],(db.wants||[]).map(w=>[date(w),w.name||'',w.number||'',w.model||'',Number(w.qty||0),w.contactId?party(w.contactId):w.who||'',w.done?'انتهت':'مطلوبة',w.note||'']),[80,180,110,140,60,170,80,200]),
+    table('سجل التعديلات',['الوقت','التعديل','البيان','قبل','بعد','الجهاز'],(db.changes||[]).flatMap(c=>{const clean=text=>String(text??'').replace(/[\u2066-\u2069]/g,''),at=new Date(c.at).toLocaleString('en-GB',{timeZone:'Africa/Cairo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',',''),rows=(c.rows||[]).map(row=>row.map(clean));if(c.note)rows.push([clean(c.note),'','']);return rows.map(row=>[at,clean(c.title),...row,c.from||''])}),[120,240,200,140,140,80]),
     {name:'بيانات النظام',hidden:true,rows:[['المفتاح','القيمة'],...(json.match(/[\s\S]{1,30000}/g)||[]).map((text,index)=>[index?'database-'+(index+1):'database',text])]}
   ];
 }
@@ -8139,7 +8276,7 @@ function saveItemEdit(allowed){
   logChange('item',`تعديل الصنف: ${name} (${isolated(itemNumber)})`,factRows(before,itemFacts(item)));
   closeModal('editItemModal');save();notify(`تم حفظ تعديل «${name}»${newQty?`، الكمية من ${oldQty} إلى ${qty}`:''}`);
 }
-function contactHasMoves(id){return db.invoices.some(i=>i.customerId===id)||db.purchases.some(p=>p.supplierId===id)||db.collections.some(c=>c.customerId===id)||db.vouchers.some(v=>v.contactId===id)||db.quotes.some(q=>q.customerId===id)||db.orders.some(o=>o.customerId===id)||db.imports.some(b=>b.supplierId===id)||db.cheques.some(c=>c.contactId===id)}
+function contactHasMoves(id){return db.invoices.some(i=>i.customerId===id)||db.purchases.some(p=>p.supplierId===id)||db.collections.some(c=>c.customerId===id)||db.vouchers.some(v=>v.contactId===id)||db.quotes.some(q=>q.customerId===id)||db.orders.some(o=>o.customerId===id)||db.imports.some(b=>b.supplierId===id)||db.cheques.some(c=>c.contactId===id)||db.wants.some(w=>w.contactId===id)}
 function editContact(id){
   const contact=db.contacts.find(c=>c.id===id);if(!contact)return;
   editingId=id;
@@ -8239,7 +8376,7 @@ function openSearch(){
 }
 function findEverything(text){
   const query=normalizeSearch(text),hits=[];
-  if(!query)return [['فاتورة بيع جديدة','F2',newSale],['فاتورة شراء جديدة','F8',()=>goPage('purchases')],['فاتورة مبدئية جديدة','',()=>{goPage('quotes');quoteField('quoteCustomer').focus()}],['طلبية جديدة','',()=>{goPage('orders');orderField('orderCustomer').focus()}],['بالطريق','',()=>goPage('transit')],['فاتورة استيراد جديدة','',()=>{goPage('imports');impField('impSupplier').focus()}],['تحصيل من عميل','',()=>openCreditModal()],['تسجيل مصروف','',newExpense],['الخزنة اليومية','',()=>goPage('cash')],['إضافة صنف جديد','',()=>{goPage('inventory');document.getElementById('itemName').focus()}],['إضافة عميل أو مورد','',()=>{goPage('contacts');document.getElementById('contactName').focus()}]].map(([title,sub,run])=>({group:'إجراءات سريعة',title,sub,run}));
+  if(!query)return [['فاتورة بيع جديدة','F2',newSale],['فاتورة شراء جديدة','F8',()=>goPage('purchases')],['فاتورة مبدئية جديدة','',()=>{goPage('quotes');quoteField('quoteCustomer').focus()}],['طلبية جديدة','',()=>{goPage('orders');orderField('orderCustomer').focus()}],['قطعة مطلوبة جديدة','',()=>{goPage('wants');pageField('wantName').focus()}],['بالطريق','',()=>goPage('transit')],['فاتورة استيراد جديدة','',()=>{goPage('imports');impField('impSupplier').focus()}],['تحصيل من عميل','',()=>openCreditModal()],['تسجيل مصروف','',newExpense],['الخزنة اليومية','',()=>goPage('cash')],['إضافة صنف جديد','',()=>{goPage('inventory');document.getElementById('itemName').focus()}],['إضافة عميل أو مورد','',()=>{goPage('contacts');document.getElementById('contactName').focus()}]].map(([title,sub,run])=>({group:'إجراءات سريعة',title,sub,run}));
   const has=value=>normalizeSearch(value).includes(query);
   db.items.filter(i=>has(`${i.name} ${i.model||''} ${productNumber(i)} ${allCodes(i)}`)).slice(0,7).forEach(i=>hits.push({group:'الأصناف',title:`${i.name}${i.model?` — ${i.model}`:''}`,sub:`رقم ${productNumber(i)}، المتاح ${i.qty}${i.place?`، المكان ${i.place}`:''}، ${money(i.price)}`,run:()=>{goPage('inventory');editItem(i.id)}}));
   db.contacts.filter(c=>has(`${c.name} ${c.phone||''}`)).slice(0,5).forEach(c=>{const balance=c.type==='supplier'?supplierDue(c.id):customerBalance(c.id);hits.push({group:'العملاء والموردون',title:c.name,sub:`${c.type==='supplier'?'مورد':'عميل'}، الرصيد ${moneyOf(c.id)(balance)}`,run:()=>showSupplierStatement(c.id)})});
@@ -8931,6 +9068,7 @@ const SETTINGS=[
     ['aLimit','check','عملاء تعدوا حد المديونية',true],
     ['aCheque','check','شيكات قرب موعدها',true],
     ['chequeDays','num','نبّهني قبل موعد الشيك (يوم)',3,[0,60]],
+    ['aWant','check','قطع مطلوبة وصلت',true],
     ['aQuiet','check','عملاء بدون حركة',true],
     ['aCash','check','الخزنة لم تُجرد',true],
     ['quietDays','num','نبّهني لعميل عليه رصيد بدون حركة بعد (يوم)',30,[3,365]],
