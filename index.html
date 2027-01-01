@@ -803,7 +803,7 @@
 <div id="invoiceModal" class="modal">
   <div class="modal-card invoice-modal">
     <div id="invoicePrintArea"></div><p id="invoiceEdited" class="hint no-print" style="margin:12px 0 0"></p>
-    <div class="modal-actions no-print"><button id="previousBalanceToggle" class="btn btn-warning" onclick="togglePreviousBalance()">إظهار الرصيد السابق</button><button id="totalBalanceToggle" class="btn btn-warning" onclick="toggleTotalBalance()">إظهار الرصيد الإجمالي</button><button class="btn btn-success" onclick="sendInvoiceImage()">إرسال صورة</button><button class="btn btn-dark" onclick="copyInvoiceImage()">نسخ الصورة</button><button class="btn btn-dark" onclick="sendInvoiceWhatsApp()">إرسال PDF</button><button class="btn btn-dark" onclick="editBill(Number(document.getElementById('singleInvoicePaper').dataset.invoiceId))">تعديل</button><button class="btn btn-dark" onclick="closeInvoiceModal()">إغلاق</button><button class="btn btn-dark" data-print="mono" onclick="printInvoice(true)">طباعة أبيض وأسود</button><button class="btn btn-primary" data-print="color" onclick="printInvoice(false)">طباعة بالألوان</button></div>
+    <div class="modal-actions no-print"><button id="previousBalanceToggle" class="btn btn-warning" onclick="togglePreviousBalance()">إظهار الرصيد السابق</button><button id="totalBalanceToggle" class="btn btn-warning" onclick="toggleTotalBalance()">إظهار الرصيد الإجمالي</button><button class="btn btn-success" onclick="sendInvoiceChat()">إرسال لواتساب العميل</button><button class="btn btn-dark" onclick="sendInvoiceImage()">إرسال صورة</button><button class="btn btn-dark" onclick="copyInvoiceImage()">نسخ الصورة</button><button class="btn btn-dark" onclick="sendInvoiceWhatsApp()">إرسال PDF</button><button class="btn btn-dark" onclick="editBill(Number(document.getElementById('singleInvoicePaper').dataset.invoiceId))">تعديل</button><button class="btn btn-dark" onclick="closeInvoiceModal()">إغلاق</button><button class="btn btn-dark" data-print="mono" onclick="printInvoice(true)">طباعة أبيض وأسود</button><button class="btn btn-primary" data-print="color" onclick="printInvoice(false)">طباعة بالألوان</button></div>
   </div>
 </div>
 
@@ -836,7 +836,7 @@
 <div id="quoteModal" class="modal">
   <div class="modal-card invoice-modal">
     <div id="quotePrintArea"></div>
-    <div class="modal-actions no-print"><button class="btn btn-success" id="quotePostButton" onclick="openPosting(quoteOpened)">ترحيل</button><button class="btn btn-success" onclick="sendQuoteImage()">إرسال صورة</button><button class="btn btn-dark" onclick="copyQuoteImage()">نسخ الصورة</button><button class="btn btn-dark" data-quote-pdf onclick="sendQuotesPdf([quoteOpened])">إرسال PDF</button><button class="btn btn-dark" onclick="sendQuotesExcel([quoteOpened])">إرسال Excel</button><button class="btn btn-dark" onclick="closeModal('quoteModal')">إغلاق</button><button class="btn btn-dark" data-print="mono" onclick="printQuote(true)">طباعة أبيض وأسود</button><button class="btn btn-primary" data-print="color" onclick="printQuote(false)">طباعة بالألوان</button></div>
+    <div class="modal-actions no-print"><button class="btn btn-success" id="quotePostButton" onclick="openPosting(quoteOpened)">ترحيل</button><button class="btn btn-success" onclick="sendQuoteChat(quoteOpened)">إرسال لواتساب العميل</button><button class="btn btn-dark" onclick="sendQuoteImage()">إرسال صورة</button><button class="btn btn-dark" onclick="copyQuoteImage()">نسخ الصورة</button><button class="btn btn-dark" data-quote-pdf onclick="sendQuotesPdf([quoteOpened])">إرسال PDF</button><button class="btn btn-dark" onclick="sendQuotesExcel([quoteOpened])">إرسال Excel</button><button class="btn btn-dark" onclick="closeModal('quoteModal')">إغلاق</button><button class="btn btn-dark" data-print="mono" onclick="printQuote(true)">طباعة أبيض وأسود</button><button class="btn btn-primary" data-print="color" onclick="printQuote(false)">طباعة بالألوان</button></div>
   </div>
 </div>
 
@@ -857,7 +857,7 @@
 <div id="receiptModal" class="modal">
   <div class="modal-card invoice-modal">
     <div id="receiptPrintArea"></div>
-    <div class="modal-actions no-print"><button class="btn btn-success" onclick="sendReceiptImage()">إرسال صورة</button><button class="btn btn-dark" onclick="copyReceiptImage()">نسخ الصورة</button><button class="btn btn-dark" onclick="closeModal('receiptModal')">إغلاق</button><button class="btn btn-dark" data-print="mono" onclick="printReceipt(true)">طباعة أبيض وأسود</button><button class="btn btn-primary" data-print="color" onclick="printReceipt(false)">طباعة بالألوان</button></div>
+    <div class="modal-actions no-print"><button class="btn btn-success" onclick="sendReceiptChat()">إرسال على واتساب</button><button class="btn btn-dark" onclick="sendReceiptImage()">إرسال صورة</button><button class="btn btn-dark" onclick="copyReceiptImage()">نسخ الصورة</button><button class="btn btn-dark" onclick="closeModal('receiptModal')">إغلاق</button><button class="btn btn-dark" data-print="mono" onclick="printReceipt(true)">طباعة أبيض وأسود</button><button class="btn btn-primary" data-print="color" onclick="printReceipt(false)">طباعة بالألوان</button></div>
   </div>
 </div>
 
@@ -4721,7 +4721,7 @@ function renderQuoteList(){
   const all=quoteHolds(null),tight=new Set(db.items.filter(item=>(all.get(item.id)?.qty||0)>Number(item.qty||0)).map(item=>item.id));
   quoteField('quoteList').innerHTML=list.length?list.map(quote=>{
     const invoice=quoteInvoice(quote),clash=invoice?[]:[...new Set(quote.items.map(line=>Number(line.itemId)))].filter(id=>tight.has(id)).map(id=>{const item=itemOf(id);return `«${item.name}» محجوز ${all.get(id).qty} والموجود ${item.qty}`});
-    return `<div class="quote-row"><label class="pick"><input type="checkbox" data-quote="${quote.id}" aria-label="تحديد ${quoteNumber(quote)}" onchange="pickQuote(${quote.id},this.checked)"${quotePicks.has(quote.id)?' checked':''}><span class="quote-info"><strong>${escapeHtml(contactName(quote.customerId))}</strong> <span class="badge ${invoice?'good':'credit'}">${invoice?`رُحّلت لفاتورة ${invoice.id}`:'لم تُرحّل'}</span><small><bdi>${quoteNumber(quote)}</bdi>، ${docDate(quote)}، ${escapeHtml(invoiceItemNames(quote))}</small>${clash.length?`<small class="clash">الرصيد لا يكفي كل الفواتير المبدئية: ${escapeHtml(clash.slice(0,3).join('، '))}${clash.length>3?`، وأصناف أخرى: ${clash.length-3}`:''}</small>`:''}</span></label><strong class="quote-total">${money(quote.total)}</strong><div class="actions"><button type="button" class="btn btn-dark btn-sm" data-quote-pdf onclick="sendQuotesPdf([${quote.id}])">إرسال</button>${invoice?`<button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceModal(${invoice.id})">فاتورة البيع</button>`:`<button type="button" class="btn btn-success btn-sm" onclick="openPosting(${quote.id})">ترحيل</button>`}<button type="button" class="btn btn-dark btn-sm" onclick="openQuote(${quote.id})">عرض وطباعة</button>${invoice?'':`<button type="button" class="btn btn-dark btn-sm" onclick="editQuote(${quote.id})">تعديل</button>`}<button type="button" class="btn btn-danger btn-sm" onclick="askDropQuotes([${quote.id}])">حذف</button></div></div>`;
+    return `<div class="quote-row"><label class="pick"><input type="checkbox" data-quote="${quote.id}" aria-label="تحديد ${quoteNumber(quote)}" onchange="pickQuote(${quote.id},this.checked)"${quotePicks.has(quote.id)?' checked':''}><span class="quote-info"><strong>${escapeHtml(contactName(quote.customerId))}</strong> <span class="badge ${invoice?'good':'credit'}">${invoice?`رُحّلت لفاتورة ${invoice.id}`:'لم تُرحّل'}</span><small><bdi>${quoteNumber(quote)}</bdi>، ${docDate(quote)}، ${escapeHtml(invoiceItemNames(quote))}</small>${clash.length?`<small class="clash">الرصيد لا يكفي كل الفواتير المبدئية: ${escapeHtml(clash.slice(0,3).join('، '))}${clash.length>3?`، وأصناف أخرى: ${clash.length-3}`:''}</small>`:''}</span></label><strong class="quote-total">${money(quote.total)}</strong><div class="actions"><button type="button" class="btn btn-dark btn-sm" onclick="sendQuoteChat(${quote.id})">إرسال واتساب</button>${invoice?`<button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceModal(${invoice.id})">فاتورة البيع</button>`:`<button type="button" class="btn btn-success btn-sm" onclick="openPosting(${quote.id})">ترحيل</button>`}<button type="button" class="btn btn-dark btn-sm" onclick="openQuote(${quote.id})">عرض وطباعة</button>${invoice?'':`<button type="button" class="btn btn-dark btn-sm" onclick="editQuote(${quote.id})">تعديل</button>`}<button type="button" class="btn btn-danger btn-sm" onclick="askDropQuotes([${quote.id}])">حذف</button></div></div>`;
   }).join(''):`<div class="empty">${!db.quotes.length?'لا توجد فواتير مبدئية بعد':query?'لا توجد نتائج مطابقة':state==='open'?'كل الفواتير المبدئية تم ترحيلها':'لا توجد فواتير هنا'}</div>`;
   labelQuotePicks();
 }
@@ -6458,6 +6458,51 @@ async function copyReceiptImage(){
   }
 }
 
+/* ===== الإرسال لرقم العميل المسجل مباشرة =====
+   واتساب يسمح للصفحة بفتح محادثة رقم معين برسالة مكتوبة، ولا يسمح بإرفاق ملف فيها.
+   لذلك تُكتب الفاتورة نفسها في الرسالة، وتُنسخ صورتها لمن يريد لصقها في المحادثة. */
+function chatText(doc,show={}){
+  const ltr=text=>`\u2066${text}\u2069`,blank=value=>!value||value==='-';
+  const head=[`السلام عليكم ${doc.party}،`,`*${doc.title} ${ltr(doc.number)}*`,`${companyName()} ${companyLine()}`.trim(),...doc.meta.map(([label,value])=>`${label}: ${value}`),''];
+  const lines=(doc.lines||[]).map((line,index)=>`${index+1}) ${line.name}${blank(line.model)?'':`، ${line.model}`}${blank(line.number)?'':`، ${ltr(line.number)}`}\n${line.qty} × ${line.price} = ${line.total}`);
+  const end=doc.receipt?[...(doc.receipt.note?[`البيان: ${doc.receipt.note}`]:[]),...doc.receipt.balances.map(([label,value])=>`${label}: ${value}`)]
+    :['',...(doc.pre||[]).map(([label,value])=>`${label}: ${value}`),`*${doc.totalLabel}: ${docMoney(doc.total,doc.code)}*`,...(doc.sums||[]).map(([label,value])=>`${label}: ${value}`),...(show.before?[`الرصيد السابق: ${doc.before}`]:[]),...(show.after?[`الرصيد الإجمالي: ${doc.after}`]:[]),...(doc.note?[`ملاحظات: ${doc.note}`]:[])];
+  // رابط أطول من ذلك قد لا يفتح
+  let kept=lines.length;const build=()=>[...head,...lines.slice(0,kept),...(kept<lines.length?[`وأصناف أخرى: ${lines.length-kept}. التفاصيل في صورة الفاتورة.`]:[]),...end].join('\n');
+  while(kept&&encodeURIComponent(build()).length>6000)kept--;
+  return {text:build(),cut:kept<lines.length};
+}
+function openChat(number,text){
+  const query=`phone=${number}&text=${encodeURIComponent(text)}`,phone=matchMedia('(pointer:coarse)').matches,app=()=>{location.href=`whatsapp://send?${query}`};
+  if(!phone&&opt('waDesk')==='app')return app();
+  const page=window.open(phone?`https://wa.me/${number}?text=${encodeURIComponent(text)}`:`https://web.whatsapp.com/send?${query}`,'_blank');
+  if(page)try{page.opener=null}catch{}else app();
+}
+let chatBusy=false;
+async function sendToChat(contactId,doc,show,modal){
+  if(chatBusy)return;
+  const contact=db.contacts.find(entry=>entry.id===Number(contactId));if(!contact)return notify('صاحب الفاتورة غير موجود في العملاء والموردين');
+  const number=whatsNumber(contact.phone);
+  if(!number){
+    if(await ask(`${contact.phone?`الرقم المسجل لـ «${contact.name}» لا يصلح لواتساب`:`لا يوجد رقم مسجل لـ «${contact.name}»`}. تسجيل الرقم الآن؟`)){closeModal(modal);editContact(contact.id);document.getElementById('editContactPhone').focus()}
+    return;
+  }
+  chatBusy=true;
+  try{
+    const {text,cut}=chatText(doc,show),images=createDocImages(doc,show);images.catch(()=>{});let copied=false;
+    // النسخ قبل فتح المحادثة، لأن المتصفح لا ينسخ من صفحة في الخلفية. والانتظار محدود حتى لا يُمنع الفتح
+    try{
+      const copy=navigator.clipboard.write([new ClipboardItem({'image/png':images.then(blobs=>blobs[0])})]).then(()=>{copied=true});copy.catch(()=>{});
+      await Promise.race([copy,new Promise(resolve=>setTimeout(resolve,3500))]);
+    }catch{}
+    openChat(number,text);
+    notify(`تم فتح محادثة «${contact.name}» والرسالة مكتوبة. اضغط إرسال داخل واتساب.${copied?' الصورة منسوخة، الصقها في المحادثة إذا أردت.':cut?' الأصناف كثيرة، أرسل الصورة أو PDF أيضًا.':''}`);
+  }finally{chatBusy=false}
+}
+function sendInvoiceChat(){const invoice=openedInvoice();if(invoice)return sendToChat(invoice.customerId,invoiceDoc(invoice),shownBalances(),'invoiceModal')}
+function sendQuoteChat(id){const quote=db.quotes.find(entry=>entry.id===id);if(!quote)return notify('تعذر العثور على الفاتورة');return sendToChat(quote.customerId,quoteDoc(quote),{},'quoteModal')}
+function sendReceiptChat(){const receipt=currentReceipt(),record=receipt&&receiptRecord(openedReceipt.kind,openedReceipt.id);if(record)return sendToChat(record.customerId||record.contactId,receipt.doc,{},'receiptModal')}
+
 /* ===== ملف PDF ===== */
 function sendInvoiceWhatsApp(){
   const paper=document.getElementById('singleInvoicePaper');if(!paper)return;
@@ -7791,6 +7836,7 @@ const SETTINGS=[
     ['cashDays','num','نبّهني لجرد الخزنة بعد (يوم)',2,[1,60]]
   ]],
   ['sale','البيع والمخزون والمصروفات',[
+    ['waDesk','select','فتح محادثة العميل من الكمبيوتر في','web',[['web','واتساب ويب في المتصفح'],['app','برنامج واتساب على الكمبيوتر']]],
     ['salePayment','select','طريقة الدفع التي تبدأ بها الفاتورة','credit',[['credit','آجل أو دفع جزء'],['cash','نقدي']]],
     ['saleChannel','select','وسيلة استلام المبلغ التي تبدأ بها الفاتورة','',[['','كاش في الخزنة'],['bank','تحويل أو محفظة']]],
     ['discountMode','select','نوع الخصم الذي تبدأ به الفاتورة','amount',[['amount','جنيه'],['percent','نسبة %']]],
